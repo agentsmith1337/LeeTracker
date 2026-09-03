@@ -4,12 +4,11 @@ import { useMemo } from "react";
 import { AddRevisionForm } from "@/components/AddRevisionForm";
 import { RevisionCard } from "@/components/RevisionCard";
 import { RevisionTodayPanel } from "@/components/RevisionTodayPanel";
+import { UpcomingContests } from "@/components/UpcomingContests";
 import { CATEGORY_META } from "@/lib/categories";
-import { isDueToday } from "@/lib/dates";
+import { groupRevisions } from "@/lib/revision-groups";
+import { useContests } from "@/hooks/useContests";
 import { useRevisions } from "@/hooks/useRevisions";
-import type { RevisionCategory } from "@/types/revision";
-
-const CATEGORIES: RevisionCategory[] = ["CODING", "RIDDLE", "QUANT"];
 
 export function RevisionsPage() {
   const {
@@ -19,18 +18,12 @@ export function RevisionsPage() {
     deleteRevision,
     rescheduleRevision,
   } = useRevisions();
+  const { contests, addContest, updateContest, deleteContest } = useContests();
 
-  const upcomingByCategory = useMemo(() => {
-    const upcoming = revisions.filter(
-      (revision) => !isDueToday(revision.revisionDate),
-    );
-    return CATEGORIES.map((category) => ({
-      category,
-      items: upcoming
-        .filter((revision) => revision.category === category)
-        .sort((a, b) => a.revisionDate.localeCompare(b.revisionDate)),
-    }));
-  }, [revisions]);
+  const { dueToday, upcomingByCategory } = useMemo(
+    () => groupRevisions(revisions),
+    [revisions],
+  );
 
   if (loading) {
     return (
@@ -43,8 +36,8 @@ export function RevisionsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-      <header className="mb-8">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <header className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
           Revision Tracker
         </h1>
@@ -53,10 +46,19 @@ export function RevisionsPage() {
         </p>
       </header>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+      <div className="mb-8">
+        <UpcomingContests
+          contests={contests}
+          onAdd={addContest}
+          onUpdate={updateContest}
+          onDelete={deleteContest}
+        />
+      </div>
+
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
           <RevisionTodayPanel
-            revisions={revisions}
+            dueToday={dueToday}
             onDelete={deleteRevision}
             onReschedule={rescheduleRevision}
           />
@@ -102,7 +104,7 @@ export function RevisionsPage() {
           </section>
         </div>
 
-        <aside className="lg:sticky lg:top-8 lg:self-start">
+        <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.5rem)] lg:self-start lg:overflow-y-auto">
           <AddRevisionForm onAdd={addRevision} />
         </aside>
       </div>

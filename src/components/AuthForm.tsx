@@ -3,14 +3,12 @@
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 
 interface AuthFormProps {
   mode: "login" | "signup";
 }
 
 export function AuthForm({ mode }: AuthFormProps) {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -50,8 +48,16 @@ export function AuthForm({ mode }: AuthFormProps) {
         );
       }
 
-      router.push("/");
-      router.refresh();
+      // Only relative same-app paths (never absolute 0.0.0.0 / foreign hosts).
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get("callbackUrl");
+      const nextPath =
+        raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("://")
+          ? raw
+          : "/";
+
+      // Full navigation keeps current host (localhost or LAN IP) and applies session cookie.
+      window.location.assign(nextPath);
     } catch (submitError) {
       setError(
         submitError instanceof Error ? submitError.message : "Something went wrong.",

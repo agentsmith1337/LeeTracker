@@ -7,12 +7,16 @@ export type Platform =
   | "hackerrank"
   | "codechef"
   | "cses"
+  | "code360"
+  | "interviewbit"
+  | "atcoder"
   | "other";
 
 export interface Revision {
   id: string;
   category: RevisionCategory;
   title: string;
+  description: string | null;
   url: string | null;
   platform: string | null;
   revisionDate: string;
@@ -36,4 +40,14 @@ export interface LecturePlaylist {
   sortOrder: number;
   createdAt: string;
   videos: LectureVideo[];
+}
+
+export interface Contest {
+  id: string;
+  title: string;
+  platform: string | null;
+  url: string | null;
+  startsAt: string;
+  notes: string | null;
+  createdAt: string;
 }

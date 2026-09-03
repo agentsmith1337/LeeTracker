@@ -9,12 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { signOut } from "next-auth/react";
+import { signOutToLogin } from "@/lib/client-auth";
 import type { LecturePlaylist } from "@/types/revision";
 
 async function handleStaleSession(response: Response): Promise<boolean> {
   if (response.status !== 401) return false;
-  await signOut({ callbackUrl: "/login" });
+  await signOutToLogin();
   return true;
 }
 

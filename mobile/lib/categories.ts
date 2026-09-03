@@ -31,5 +31,8 @@ export const PLATFORM_LABELS: Record<string, string> = {
   hackerrank: "HackerRank",
   codechef: "CodeChef",
   cses: "CSES",
+  code360: "Code 360",
+  interviewbit: "InterviewBit",
+  atcoder: "AtCoder",
   other: "Other",
 };

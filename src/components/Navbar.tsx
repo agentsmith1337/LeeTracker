@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { signOutToLogin } from "@/lib/client-auth";
 
 const NAV_ITEMS = [
   { href: "/", label: "Revisions" },
@@ -64,7 +65,9 @@ export function Navbar() {
           <ThemeToggle />
           <button
             type="button"
-            onClick={() => signOut({ callbackUrl: "/login" })}
+            onClick={() => {
+              void signOutToLogin();
+            }}
             className="rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             Sign out

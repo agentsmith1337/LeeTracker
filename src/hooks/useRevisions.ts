@@ -7,23 +7,35 @@ export function useRevisions() {
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchRevisions = useCallback(async () => {
-    const response = await fetch("/api/revisions");
-    if (response.ok) {
-      const data = (await response.json()) as Revision[];
-      setRevisions(data);
-    }
-    setLoading(false);
-  }, []);
-
   useEffect(() => {
-    fetchRevisions();
-  }, [fetchRevisions]);
+    const controller = new AbortController();
+
+    async function load() {
+      try {
+        const response = await fetch("/api/revisions", {
+          signal: controller.signal,
+        });
+        if (response.ok) {
+          setRevisions((await response.json()) as Revision[]);
+        }
+      } catch (error) {
+        if ((error as { name?: string }).name !== "AbortError") {
+          console.error("Failed to load revisions.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => controller.abort();
+  }, []);
 
   const addRevision = useCallback(
     async (payload: {
       category: RevisionCategory;
       title: string;
+      description?: string;
       url?: string;
       platform?: string;
       revisionDate: string;
@@ -82,6 +94,5 @@ export function useRevisions() {
     addRevision,
     deleteRevision,
     rescheduleRevision,
-    refresh: fetchRevisions,
   };
 }

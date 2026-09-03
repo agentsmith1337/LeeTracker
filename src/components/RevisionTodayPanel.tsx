@@ -1,30 +1,25 @@
 import { RevisionCard } from "@/components/RevisionCard";
 import { CATEGORY_META } from "@/lib/categories";
-import { formatDisplayDate, isDueToday, todayString } from "@/lib/dates";
+import { formatDisplayDate, todayString } from "@/lib/dates";
 import type { Revision, RevisionCategory } from "@/types/revision";
 
 const CATEGORIES: RevisionCategory[] = ["CODING", "RIDDLE", "QUANT"];
 
 interface RevisionTodayPanelProps {
-  revisions: Revision[];
+  dueToday: Revision[];
   onDelete: (id: string) => void;
   onReschedule: (id: string, revisionDate: string) => void;
 }
 
 export function RevisionTodayPanel({
-  revisions,
+  dueToday,
   onDelete,
   onReschedule,
 }: RevisionTodayPanelProps) {
-  const dueToday = revisions.filter((revision) =>
-    isDueToday(revision.revisionDate),
-  );
   const grouped = CATEGORIES.map((category) => ({
     category,
-    items: dueToday
-      .filter((revision) => revision.category === category)
-      .sort((a, b) => a.revisionDate.localeCompare(b.revisionDate)),
-  }));
+    items: dueToday.filter((revision) => revision.category === category),
+  })).filter((group) => group.items.length > 0);
 
   return (
     <section>
@@ -49,12 +44,12 @@ export function RevisionTodayPanel({
       </div>
 
       {dueToday.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-100 px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-100 px-6 py-8 text-center dark:border-zinc-700 dark:bg-zinc-900">
           <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
             Nothing due today
           </p>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Add revisions below and they will appear here on their due date.
+            Add revisions and they will appear here on their due date.
           </p>
         </div>
       ) : (
@@ -76,23 +71,17 @@ export function RevisionTodayPanel({
                     {items.length}
                   </span>
                 </div>
-                {items.length === 0 ? (
-                  <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                    No {meta.label.toLowerCase()} revisions due today.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {items.map((revision) => (
-                      <RevisionCard
-                        key={revision.id}
-                        revision={revision}
-                        variant="due"
-                        onDelete={onDelete}
-                        onReschedule={onReschedule}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-3">
+                  {items.map((revision) => (
+                    <RevisionCard
+                      key={revision.id}
+                      revision={revision}
+                      variant="due"
+                      onDelete={onDelete}
+                      onReschedule={onReschedule}
+                    />
+                  ))}
+                </div>
               </div>
             );
           })}

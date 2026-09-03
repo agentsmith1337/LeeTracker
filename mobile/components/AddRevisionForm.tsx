@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { createRevision } from "@/lib/api";
 import { CATEGORY_META } from "@/lib/categories";
-import { todayString, toDateString } from "@/lib/dates";
+import { SCHEDULE_PRESETS, todayString, toDateString } from "@/lib/dates";
 import { detectPlatform, extractProblemName } from "@/lib/extractProblemName";
 import type { Revision, RevisionCategory } from "@/lib/types";
 
@@ -32,6 +32,7 @@ export function AddRevisionForm({
   const [category, setCategory] = useState<RevisionCategory>("CODING");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [revisionDate, setRevisionDate] = useState(todayString());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +46,7 @@ export function AddRevisionForm({
   const resetForm = () => {
     setUrl("");
     setTitle("");
+    setDescription("");
     setRevisionDate(todayString());
     setError("");
   };
@@ -66,6 +68,7 @@ export function AddRevisionForm({
         const revision = await createRevision(token, {
           category,
           title: title.trim() || extractProblemName(trimmedUrl),
+          description: description.trim() || undefined,
           url: trimmedUrl,
           platform: detectPlatform(trimmedUrl),
           revisionDate,
@@ -81,6 +84,7 @@ export function AddRevisionForm({
         const revision = await createRevision(token, {
           category,
           title: trimmedTitle,
+          description: description.trim() || undefined,
           url: trimmedUrl || undefined,
           revisionDate,
         });
@@ -134,7 +138,7 @@ export function AddRevisionForm({
         <>
           <TextInput
             style={styles.input}
-            placeholder="Problem URL (LeetCode, GFG, etc.)"
+            placeholder="Problem URL (LeetCode, Code 360, InterviewBit, AtCoder…)"
             placeholderTextColor="#9ca3af"
             value={url}
             onChangeText={setUrl}
@@ -172,6 +176,40 @@ export function AddRevisionForm({
           />
         </>
       )}
+
+      <TextInput
+        style={[styles.input, styles.descriptionInput]}
+        placeholder="Reminder note (optional)"
+        placeholderTextColor="#9ca3af"
+        value={description}
+        onChangeText={setDescription}
+        multiline
+        textAlignVertical="top"
+      />
+
+      <Text style={styles.scheduleLabel}>Schedule from today</Text>
+      <View style={styles.presetRow}>
+        {SCHEDULE_PRESETS.map((preset) => {
+          const date = preset.getDate();
+          const selected = revisionDate === date;
+          return (
+            <Pressable
+              key={preset.label}
+              style={[styles.presetButton, selected && styles.presetButtonActive]}
+              onPress={() => setRevisionDate(date)}
+            >
+              <Text
+                style={[
+                  styles.presetButtonText,
+                  selected && styles.presetButtonTextActive,
+                ]}
+              >
+                {preset.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       <Pressable
         style={styles.dateButton}
@@ -251,7 +289,33 @@ const styles = StyleSheet.create({
     color: "#18181b",
     marginBottom: 10,
   },
+  descriptionInput: {
+    minHeight: 72,
+    paddingTop: 10,
+  },
   preview: { fontSize: 13, color: "#52525b", marginBottom: 10 },
+  presetRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 10,
+  },
+  presetButton: {
+    flexGrow: 1,
+    flexBasis: "22%",
+    borderWidth: 1,
+    borderColor: "#d4d4d8",
+    borderRadius: 12,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  presetButtonActive: {
+    borderColor: "#f59e0b",
+    backgroundColor: "#fffbeb",
+  },
+  presetButtonText: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
+  presetButtonTextActive: { color: "#b45309" },
+  scheduleLabel: { fontSize: 12, color: "#71717a", marginBottom: 6 },
   dateButton: {
     borderWidth: 1,
     borderColor: "#d4d4d8",

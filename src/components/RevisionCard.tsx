@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { CategoryBadge } from "@/components/CategoryBadge";
 import { PlatformBadge } from "@/components/PlatformBadge";
 import { CATEGORY_META } from "@/lib/categories";
@@ -24,7 +24,7 @@ interface RevisionCardProps {
 const REMIND_BUTTON_CLASS =
   "rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 dark:bg-emerald-700 dark:hover:bg-emerald-600";
 
-export function RevisionCard({
+export const RevisionCard = memo(function RevisionCard({
   revision,
   variant = "default",
   onDelete,
@@ -90,6 +90,11 @@ export function RevisionCard({
               revision.title
             )}
           </h3>
+          {revision.description && (
+            <p className="mt-1.5 whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-200">
+              {revision.description}
+            </p>
+          )}
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
             Revision: {formatDisplayDate(revision.revisionDate)}
           </p>
@@ -158,4 +163,4 @@ export function RevisionCard({
       )}
     </article>
   );
-}
+});

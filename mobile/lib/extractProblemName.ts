@@ -9,15 +9,33 @@ function slugToTitle(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+function formatAtCoderTask(taskId: string): string {
+  const match = taskId.match(/^([a-z]+)(\d*)_([a-z0-9]+)$/i);
+  if (match) {
+    return `${match[1].toUpperCase()}${match[2]} ${match[3].toUpperCase()}`;
+  }
+  return slugToTitle(taskId);
+}
+
+function isCode360Host(hostname: string): boolean {
+  return (
+    hostname.includes("naukri.com") || hostname.includes("codingninjas.com")
+  );
+}
+
 export function detectPlatform(url: string): Platform {
   try {
-    const hostname = new URL(url).hostname.toLowerCase();
+    const parsed = new URL(url);
+    const hostname = parsed.hostname.toLowerCase();
     if (hostname.includes("leetcode.com")) return "leetcode";
     if (hostname.includes("geeksforgeeks.org")) return "gfg";
     if (hostname.includes("codeforces.com")) return "codeforces";
     if (hostname.includes("hackerrank.com")) return "hackerrank";
     if (hostname.includes("codechef.com")) return "codechef";
     if (hostname.includes("cses.fi")) return "cses";
+    if (hostname.includes("atcoder.jp")) return "atcoder";
+    if (hostname.includes("interviewbit.com")) return "interviewbit";
+    if (isCode360Host(hostname)) return "code360";
     return "other";
   } catch {
     return "other";
@@ -67,6 +85,21 @@ export function extractProblemName(url: string): string {
       const segments = pathname.split("/").filter(Boolean);
       const last = segments[segments.length - 1];
       if (last) return slugToTitle(last);
+    }
+
+    if (isCode360Host(hostname)) {
+      const match = pathname.match(/\/(?:problems|problem-details)\/([^/]+)/);
+      if (match) return slugToTitle(match[1].replace(/_\d+$/, ""));
+    }
+
+    if (hostname.includes("interviewbit.com")) {
+      const match = pathname.match(/\/problems\/([^/]+)/);
+      if (match) return slugToTitle(match[1]);
+    }
+
+    if (hostname.includes("atcoder.jp")) {
+      const match = pathname.match(/\/tasks\/([^/]+)/);
+      if (match) return formatAtCoderTask(match[1]);
     }
 
     const segments = pathname

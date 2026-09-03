@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { AddRevisionForm } from "@/components/AddRevisionForm";
+import { UpcomingContests } from "@/components/UpcomingContests";
 import {
   deleteRevision,
   fetchRevisions,
@@ -137,7 +138,10 @@ export default function RevisionsScreen() {
       </View>
 
       {token ? (
-        <AddRevisionForm token={token} onAdded={handleAdded} />
+        <>
+          <UpcomingContests token={token} />
+          <AddRevisionForm token={token} onAdded={handleAdded} />
+        </>
       ) : null}
 
       <Text style={styles.sectionTitle}>Due today</Text>
@@ -205,6 +209,9 @@ function RevisionCard({
           <Text style={styles.deleteText}>Delete</Text>
         </Pressable>
       </View>
+      {revision.description ? (
+        <Text style={styles.cardDescription}>{revision.description}</Text>
+      ) : null}
       <Text style={styles.cardDate}>
         {formatDisplayDate(revision.revisionDate)}
       </Text>
@@ -294,6 +301,12 @@ const styles = StyleSheet.create({
     color: "#18181b",
   },
   deleteText: { color: "#dc2626", fontSize: 13, fontWeight: "600" },
+  cardDescription: {
+    marginTop: 6,
+    color: "#3f3f46",
+    fontSize: 14,
+    lineHeight: 20,
+  },
   cardDate: { marginTop: 6, color: "#52525b", fontSize: 13 },
   platform: { marginTop: 4, fontSize: 12, fontWeight: "600", color: "#71717a" },
   openLink: { marginTop: 8, color: "#2563eb", fontSize: 13, fontWeight: "600" },

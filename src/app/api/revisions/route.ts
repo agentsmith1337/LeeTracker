@@ -22,6 +22,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const category = body.category as "CODING" | "RIDDLE" | "QUANT";
     const title = String(body.title ?? "").trim();
+    const description = body.description
+      ? String(body.description).trim()
+      : null;
     const url = body.url ? String(body.url).trim() : null;
     const platform = body.platform ? String(body.platform) : null;
     const revisionDate = String(body.revisionDate ?? "");
@@ -45,6 +48,7 @@ export async function POST(request: Request) {
         userId: userId!,
         category,
         title,
+        description: description || null,
         url,
         platform,
         revisionDate,

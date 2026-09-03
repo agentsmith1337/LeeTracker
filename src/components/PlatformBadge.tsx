@@ -31,6 +31,21 @@ const PLATFORM_STYLES: Record<Platform, { label: string; className: string }> = 
     className:
       "bg-indigo-100 text-indigo-800 ring-indigo-300 dark:bg-indigo-900 dark:text-indigo-100 dark:ring-indigo-700",
   },
+  code360: {
+    label: "Code 360",
+    className:
+      "bg-orange-100 text-orange-800 ring-orange-300 dark:bg-orange-900 dark:text-orange-100 dark:ring-orange-700",
+  },
+  interviewbit: {
+    label: "InterviewBit",
+    className:
+      "bg-teal-100 text-teal-800 ring-teal-300 dark:bg-teal-900 dark:text-teal-100 dark:ring-teal-700",
+  },
+  atcoder: {
+    label: "AtCoder",
+    className:
+      "bg-zinc-200 text-zinc-800 ring-zinc-400 dark:bg-zinc-700 dark:text-zinc-100 dark:ring-zinc-500",
+  },
   other: {
     label: "Other",
     className:

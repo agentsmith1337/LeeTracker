@@ -16,6 +16,7 @@ model User {
 
   revisions         Revision[]
   lecturePlaylists  LecturePlaylist[]
+  contests          Contest[]
 }
 
 model Revision {
@@ -24,6 +25,7 @@ model Revision {
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   category     RevisionCategory
   title        String
+  description  String?
   url          String?
   platform     String?
   revisionDate String
@@ -59,6 +61,20 @@ model LectureVideo {
   watched       Boolean         @default(false)
 
   @@index([playlistId, position])
+}
+
+model Contest {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  platform  String?
+  url       String?
+  startsAt  DateTime
+  notes     String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, startsAt])
 }
 
 enum RevisionCategory {
