@@ -162,12 +162,15 @@ export async function sendDueReminders(db: Db, send: PushSender, now = new Date(
       const horizon = new Date(now.getTime() + settings.contestLeadMinutes * 60_000).toISOString();
       const soon = db
         .prepare(
-          "SELECT id, title, platform, url, starts_at FROM contests WHERE user_id = ? AND starts_at > ? AND starts_at <= ?",
+          "SELECT id, kind, title, platform, subject, paper, url, starts_at FROM contests WHERE user_id = ? AND starts_at > ? AND starts_at <= ?",
         )
         .all(userId, now.toISOString(), horizon) as {
         id: string;
+        kind: string;
         title: string;
         platform: string | null;
+        subject: string | null;
+        paper: string | null;
         url: string | null;
         starts_at: string;
       }[];
@@ -177,7 +180,12 @@ export async function sendDueReminders(db: Db, send: PushSender, now = new Date(
         const lead = formatLead(new Date(contest.starts_at).getTime() - now.getTime());
         await sendToUser(db, send, userId, {
           title: `${contest.title} starts in ${lead}`,
-          body: [contest.platform, `Starts at ${formatClock(contest.starts_at, settings.timeZone)}`]
+          body: [
+            contest.platform,
+            contest.kind === "mock" && contest.paper ? `GATE ${contest.paper}` : null,
+            contest.subject,
+            `Starts at ${formatClock(contest.starts_at, settings.timeZone)}`,
+          ]
             .filter(Boolean)
             .join(" · "),
           url: contest.url ?? "/contests",

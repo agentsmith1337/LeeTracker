@@ -3,13 +3,18 @@ import { isDateString } from "../shared/dates.ts";
 import { detectPlatform, extractProblemName } from "../shared/problems.ts";
 import {
   CATEGORIES,
+  CONTEST_KINDS,
   CONTEST_LEAD_OPTIONS,
   type Contest,
+  type ContestKind,
+  GATE_PAPERS,
+  type GatePaper,
   type LecturePlaylist,
   type LectureVideo,
   type NotificationSettings,
   type NotificationState,
   type Revision,
+  MOCK_SOURCES,
   type RevisionCategory,
 } from "../shared/types.ts";
 import {
@@ -114,8 +119,11 @@ const toRevision = (row: RevisionRow): Revision => ({
 
 type ContestRow = {
   id: string;
+  kind: ContestKind;
   title: string;
   platform: string | null;
+  subject: string | null;
+  paper: GatePaper | null;
   url: string | null;
   starts_at: string;
   notes: string | null;
@@ -124,8 +132,11 @@ type ContestRow = {
 
 const toContest = (row: ContestRow): Contest => ({
   id: row.id,
+  kind: row.kind,
   title: row.title,
   platform: row.platform,
+  subject: row.subject,
+  paper: row.paper,
   url: row.url,
   startsAt: row.starts_at,
   notes: row.notes,
@@ -345,10 +356,28 @@ export function createApp(db: Db, options: AppOptions = {}) {
   });
 
   function contestFields(body: Body) {
+    const kind = (body.kind ?? "contest") as ContestKind;
+    if (!CONTEST_KINDS.includes(kind)) throw new HttpError(400, "Unknown kind; use contest or mock.");
+
+    const platform = optionalText(body.platform, 60);
+    let subject: string | null = null;
+    let paper: GatePaper | null = null;
+    if (kind === "mock") {
+      if (platform && !(MOCK_SOURCES as readonly string[]).includes(platform)) {
+        throw new HttpError(400, `Pick a source: ${MOCK_SOURCES.join(", ")}.`);
+      }
+      subject = optionalText(body.subject, 120);
+      paper = (optionalText(body.paper, 10) as GatePaper | null) ?? null;
+      if (paper && !GATE_PAPERS.includes(paper)) throw new HttpError(400, "Paper must be CSE or DA.");
+    }
+
     return {
+      kind,
       title: requiredText(body.title, "Title"),
-      platform: optionalText(body.platform, 60),
-      url: optionalUrl(body.url, "contest URL"),
+      platform,
+      subject,
+      paper,
+      url: optionalUrl(body.url, "link"),
       starts_at: contestStart(body.startsAt),
       notes: optionalText(body.notes),
     };
@@ -358,9 +387,20 @@ export function createApp(db: Db, options: AppOptions = {}) {
     const fields = contestFields(await readJson(c));
     const id = newId();
     db.prepare(
-      `INSERT INTO contests (id, user_id, title, platform, url, starts_at, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, c.var.userId, fields.title, fields.platform, fields.url, fields.starts_at, fields.notes);
+      `INSERT INTO contests (id, user_id, kind, title, platform, subject, paper, url, starts_at, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      c.var.userId,
+      fields.kind,
+      fields.title,
+      fields.platform,
+      fields.subject,
+      fields.paper,
+      fields.url,
+      fields.starts_at,
+      fields.notes,
+    );
 
     const row = db.prepare("SELECT * FROM contests WHERE id = ?").get(id) as ContestRow;
     return c.json(toContest(row), 201);
@@ -378,8 +418,11 @@ export function createApp(db: Db, options: AppOptions = {}) {
     const existing = ownedContest(c.req.param("id"), c.var.userId);
     const body = await readJson(c);
     const fields = contestFields({
+      kind: existing.kind,
       title: existing.title,
       platform: existing.platform,
+      subject: existing.subject,
+      paper: existing.paper,
       url: existing.url,
       startsAt: existing.starts_at,
       notes: existing.notes,
@@ -387,9 +430,19 @@ export function createApp(db: Db, options: AppOptions = {}) {
     });
 
     db.prepare(
-      `UPDATE contests SET title = ?, platform = ?, url = ?, starts_at = ?, notes = ?
+      `UPDATE contests SET kind = ?, title = ?, platform = ?, subject = ?, paper = ?, url = ?, starts_at = ?, notes = ?
        WHERE id = ?`,
-    ).run(fields.title, fields.platform, fields.url, fields.starts_at, fields.notes, existing.id);
+    ).run(
+      fields.kind,
+      fields.title,
+      fields.platform,
+      fields.subject,
+      fields.paper,
+      fields.url,
+      fields.starts_at,
+      fields.notes,
+      existing.id,
+    );
 
     return c.json(toContest({ ...existing, ...fields }));
   });

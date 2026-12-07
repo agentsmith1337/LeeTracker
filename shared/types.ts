@@ -64,10 +64,26 @@ export interface RevisionInput {
   revisionDate: string;
 }
 
+/** "contest" is a coding round; "mock" is a GATE-style quiz or mock test. */
+export const CONTEST_KINDS = ["contest", "mock"] as const;
+export type ContestKind = (typeof CONTEST_KINDS)[number];
+
+/** Where a quiz or mock comes from (stored in `platform`). */
+export const MOCK_SOURCES = ["GATE", "GATE Overflow", "Made Easy", "NPTEL"] as const;
+
+export const GATE_PAPERS = ["CSE", "DA"] as const;
+export type GatePaper = (typeof GATE_PAPERS)[number];
+
 export interface Contest {
   id: string;
+  kind: ContestKind;
   title: string;
+  /** Contest platform, or for a mock one of MOCK_SOURCES. */
   platform: string | null;
+  /** Mocks only: free-text subject, e.g. "Operating Systems". */
+  subject: string | null;
+  /** Mocks only. */
+  paper: GatePaper | null;
   url: string | null;
   /** ISO timestamp. */
   startsAt: string;
@@ -76,8 +92,11 @@ export interface Contest {
 }
 
 export interface ContestInput {
+  kind?: ContestKind;
   title: string;
   platform?: string | null;
+  subject?: string | null;
+  paper?: GatePaper | null;
   url?: string | null;
   startsAt: string;
   notes?: string | null;

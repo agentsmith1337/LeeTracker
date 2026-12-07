@@ -3,9 +3,9 @@
 A personal study tracker:
 
 - **Revisions**: spaced repetition for coding problems, riddles and quant. Paste a problem URL and LeeTrack names it and detects the platform (LeetCode, Codeforces, GFG, AtCoder, CodeChef, CSES, Code 360, InterviewBit, HackerRank). When something is due, one tap pushes it out 1 week, 1 month or 3 months.
-- **Contests**: rounds you plan to sit, with live countdowns.
+- **Contests & Mocks**: coding rounds you plan to sit, plus GATE quizzes and mock tests (GATE, GATE Overflow, Made Easy, NPTEL; any subject; GATE CSE or DA), with live countdowns.
 - **Lectures**: import a YouTube playlist and tick videos off in order, with progress and an "Up next" shortcut.
-- **Notifications**: a daily summary of revisions that are due, and a heads-up before each contest, on your phone even when the app is closed.
+- **Notifications**: a daily summary of revisions that are due, and a heads-up before each contest or mock, on your phone even when the app is closed.
 
 It runs as one small Node server that you can open from your laptop and install on your phone.
 

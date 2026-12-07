@@ -11,7 +11,7 @@ import { RevisionsPage } from "./pages/RevisionsPage.tsx";
 
 const ROUTES: Record<string, { title: string; Page: () => React.JSX.Element }> = {
   "/": { title: "Today", Page: RevisionsPage },
-  "/contests": { title: "Contests", Page: ContestsPage },
+  "/contests": { title: "Contests & Mocks", Page: ContestsPage },
   "/lectures": { title: "Lectures", Page: LecturesPage },
   "/more": { title: "More", Page: MorePage },
 };

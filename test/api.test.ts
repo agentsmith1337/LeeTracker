@@ -162,6 +162,44 @@ describe("contests", () => {
     assert.equal((await call("POST", "/contests", { title: "x", startsAt: "soon" })).status, 400);
     assert.equal((await call("DELETE", `/contests/${created.data.id}`)).status, 200);
   });
+
+  it("stores quizzes and mocks with source, subject and paper", async () => {
+    const mock = await call("POST", "/contests", {
+      kind: "mock",
+      title: "GO weekly quiz",
+      platform: "GATE Overflow",
+      subject: "Operating Systems",
+      paper: "CSE",
+      startsAt: "2030-01-01T14:30:00.000Z",
+    });
+    assert.equal(mock.status, 201);
+    assert.equal(mock.data.kind, "mock");
+    assert.equal(mock.data.subject, "Operating Systems");
+    assert.equal(mock.data.paper, "CSE");
+
+    const moved = await call("PATCH", `/contests/${mock.data.id}`, { paper: "DA", subject: "Machine Learning" });
+    assert.equal(moved.data.paper, "DA");
+    assert.equal(moved.data.platform, "GATE Overflow");
+
+    const listed = await call("GET", "/contests");
+    assert.equal(listed.data[0].kind, "mock");
+
+    // A coding contest defaults its kind and drops mock-only fields.
+    const contest = await call("POST", "/contests", {
+      title: "Div 2",
+      subject: "ignored",
+      paper: "CSE",
+      startsAt: "2030-01-02T14:35:00.000Z",
+    });
+    assert.equal(contest.data.kind, "contest");
+    assert.equal(contest.data.subject, null);
+    assert.equal(contest.data.paper, null);
+
+    const base = { kind: "mock", title: "x", startsAt: "2030-01-01T00:00:00Z" };
+    assert.equal((await call("POST", "/contests", { ...base, platform: "Codeforces" })).status, 400);
+    assert.equal((await call("POST", "/contests", { ...base, paper: "ECE" })).status, 400);
+    assert.equal((await call("POST", "/contests", { ...base, kind: "exam" })).status, 400);
+  });
 });
 
 describe("lectures", () => {

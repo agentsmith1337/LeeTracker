@@ -1,6 +1,12 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { CONTEST_LIVE_WINDOW_MS, formatCountdown, formatDateTime, toDateTimeLocalValue } from "../../shared/dates.ts";
-import type { Contest } from "../../shared/types.ts";
+import {
+  type Contest,
+  type ContestKind,
+  GATE_PAPERS,
+  type GatePaper,
+  MOCK_SOURCES,
+} from "../../shared/types.ts";
 import { Icon } from "../components/Icon.tsx";
 import { Fab, PageHeader } from "../components/Shell.tsx";
 import { Sheet } from "../components/Sheet.tsx";
@@ -9,6 +15,49 @@ import { errorMessage } from "../lib/api.ts";
 import { contests, deleteContest, saveContest } from "../lib/store.ts";
 
 const PLATFORMS = ["Codeforces", "LeetCode", "AtCoder", "CodeChef", "GFG", "HackerRank", "Code 360"];
+
+/** Suggestions for the subject box; any text is accepted. */
+const GATE_SUBJECTS: Record<GatePaper, string[]> = {
+  CSE: [
+    "Full syllabus",
+    "Engineering Mathematics",
+    "Discrete Mathematics",
+    "Digital Logic",
+    "Computer Organization & Architecture",
+    "Programming & Data Structures",
+    "Algorithms",
+    "Theory of Computation",
+    "Compiler Design",
+    "Operating Systems",
+    "Databases",
+    "Computer Networks",
+    "General Aptitude",
+  ],
+  DA: [
+    "Full syllabus",
+    "Probability & Statistics",
+    "Linear Algebra",
+    "Calculus & Optimization",
+    "Programming, Data Structures & Algorithms",
+    "Database Management & Warehousing",
+    "Machine Learning",
+    "Artificial Intelligence",
+    "General Aptitude",
+  ],
+};
+
+type Filter = "all" | ContestKind;
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "contest", label: "Contests" },
+  { value: "mock", label: "Quizzes & mocks" },
+];
+
+const KIND_OPTIONS: { value: ContestKind; label: string }[] = [
+  { value: "contest", label: "Coding contest" },
+  { value: "mock", label: "Quiz / mock" },
+];
 
 /** Re-render every 30s so countdowns stay fresh. */
 function useNow(intervalMs = 30_000) {
@@ -24,26 +73,54 @@ export function ContestsPage() {
   const { data, status, error, reload } = contests.use();
   const [editing, setEditing] = useState<Contest | "new" | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const now = useNow();
 
   const { upcoming, past } = useMemo(() => {
     const cutoff = now - CONTEST_LIVE_WINDOW_MS;
-    const upcoming = data.filter((contest) => new Date(contest.startsAt).getTime() >= cutoff);
-    const past = data.filter((contest) => new Date(contest.startsAt).getTime() < cutoff).reverse();
+    const shown = filter === "all" ? data : data.filter((contest) => contest.kind === filter);
+    const upcoming = shown.filter((contest) => new Date(contest.startsAt).getTime() >= cutoff);
+    const past = shown.filter((contest) => new Date(contest.startsAt).getTime() < cutoff).reverse();
     return { upcoming, past };
-  }, [data, now]);
+  }, [data, now, filter]);
+
+  const newKind: ContestKind = filter === "mock" ? "mock" : "contest";
+  const addLabel = newKind === "mock" ? "Add quiz / mock" : "Add contest";
+  const emptyCopy =
+    filter === "mock"
+      ? { title: "No quizzes or mocks lined up", body: "Add a GATE Overflow quiz, Made Easy mock or NPTEL assignment." }
+      : filter === "contest"
+        ? { title: "No contests lined up", body: "Add a Codeforces round, LeetCode weekly or AtCoder ABC so you don't miss it." }
+        : {
+            title: "Nothing lined up",
+            body: "Add a coding contest, or a GATE quiz or mock test (GATE Overflow, Made Easy, NPTEL).",
+          };
 
   return (
     <div className="page page-narrow">
       <PageHeader
-        title="Contests"
-        subtitle="Rounds you plan to sit"
+        title="Contests & Mocks"
+        subtitle="Coding rounds, GATE quizzes and mock tests"
         action={
           <button type="button" className="btn btn-primary desktop-only" onClick={() => setEditing("new")}>
-            <Icon name="plus" size={18} /> Add contest
+            <Icon name="plus" size={18} /> {addLabel}
           </button>
         }
       />
+
+      <div className="segmented contest-filter" role="radiogroup" aria-label="Show">
+        {FILTERS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={filter === option.value}
+            onClick={() => setFilter(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
 
       {status === "loading" || status === "idle" ? (
         <SkeletonList count={2} />
@@ -52,13 +129,9 @@ export function ContestsPage() {
       ) : (
         <div className="stack-lg">
           {upcoming.length === 0 ? (
-            <EmptyState
-              icon="trophy"
-              title="No contests lined up"
-              body="Add a Codeforces round, LeetCode weekly or AtCoder ABC so you don't miss it."
-            >
+            <EmptyState icon="trophy" title={emptyCopy.title} body={emptyCopy.body}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing("new")}>
-                Add contest
+                {addLabel}
               </button>
             </EmptyState>
           ) : (
@@ -73,7 +146,7 @@ export function ContestsPage() {
             <section>
               <button type="button" className="disclosure" aria-expanded={showPast} onClick={() => setShowPast((value) => !value)}>
                 <Icon name="chevronDown" size={18} className="disclosure-icon" />
-                Past contests
+                {filter === "mock" ? "Past quizzes & mocks" : filter === "contest" ? "Past contests" : "Past"}
                 <span className="count-pill">{past.length}</span>
               </button>
               {showPast && (
@@ -89,11 +162,19 @@ export function ContestsPage() {
       )}
 
       <div className="mobile-only">
-        <Fab label="Add contest" onClick={() => setEditing("new")} />
+        <Fab label={addLabel} onClick={() => setEditing("new")} />
       </div>
-      <Sheet open={editing !== null} title={editing === "new" ? "Add contest" : "Edit contest"} onClose={() => setEditing(null)}>
+      <Sheet
+        open={editing !== null}
+        title={editing === "new" ? addLabel : editing?.kind === "mock" ? "Edit quiz / mock" : "Edit contest"}
+        onClose={() => setEditing(null)}
+      >
         {editing !== null && (
-          <ContestForm contest={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+          <ContestForm
+            contest={editing === "new" ? null : editing}
+            initialKind={newKind}
+            onDone={() => setEditing(null)}
+          />
         )}
       </Sheet>
     </div>
@@ -104,9 +185,11 @@ function ContestRow({ contest, now, onEdit }: { contest: Contest; now: number; o
   const start = new Date(contest.startsAt);
   const countdown = formatCountdown(contest.startsAt, now);
   const state = countdown === "Live now" ? "is-live" : countdown === "Ended" ? "is-past" : "";
+  const isMock = contest.kind === "mock";
+  const noun = isMock ? "quiz / mock" : "contest";
 
   return (
-    <article className={`contest ${state}`}>
+    <article className={`contest ${isMock ? "is-mock" : ""} ${state}`}>
       <div className="contest-date" aria-hidden="true">
         <span>{start.toLocaleDateString(undefined, { month: "short" })}</span>
         <strong>{start.getDate()}</strong>
@@ -122,7 +205,9 @@ function ContestRow({ contest, now, onEdit }: { contest: Contest; now: number; o
           )}
         </h3>
         <p className="contest-meta">
+          {isMock && <span className="tag tag-mock">{contest.paper ? `GATE ${contest.paper}` : "Mock"}</span>}
           {contest.platform && <span className="tag">{contest.platform}</span>}
+          {isMock && contest.subject && <span className="contest-subject">{contest.subject}</span>}
           <span>{formatDateTime(contest.startsAt)}</span>
         </p>
         {contest.notes && <p className="contest-notes">{contest.notes}</p>}
@@ -130,15 +215,15 @@ function ContestRow({ contest, now, onEdit }: { contest: Contest; now: number; o
       <div className="contest-side">
         <span className={`countdown ${state}`}>{countdown}</span>
         <div className="contest-tools">
-          <button type="button" className="icon-btn" aria-label="Edit contest" title="Edit" onClick={onEdit}>
+          <button type="button" className="icon-btn" aria-label={`Edit ${noun}`} title="Edit" onClick={onEdit}>
             <Icon name="pencil" size={17} />
           </button>
           <button
             type="button"
             className="icon-btn icon-btn-danger"
-            aria-label="Delete contest"
+            aria-label={`Delete ${noun}`}
             title="Delete"
-            onClick={() => deleteContest(contest.id)}
+            onClick={() => deleteContest(contest.id, isMock ? "Quiz / mock" : "Contest")}
           >
             <Icon name="trash" size={17} />
           </button>
@@ -148,10 +233,24 @@ function ContestRow({ contest, now, onEdit }: { contest: Contest; now: number; o
   );
 }
 
-function ContestForm({ contest, onDone }: { contest: Contest | null; onDone: () => void }) {
+function ContestForm({
+  contest,
+  initialKind,
+  onDone,
+}: {
+  contest: Contest | null;
+  initialKind: ContestKind;
+  onDone: () => void;
+}) {
+  const [kind, setKind] = useState<ContestKind>(contest?.kind ?? initialKind);
+  const [source, setSource] = useState<string>(
+    contest?.kind === "mock" && contest.platform ? contest.platform : MOCK_SOURCES[0],
+  );
+  const [paper, setPaper] = useState<GatePaper>(contest?.paper ?? "CSE");
   const [form, setForm] = useState(() => ({
     title: contest?.title ?? "",
-    platform: contest?.platform ?? "",
+    platform: contest?.kind === "mock" ? "" : (contest?.platform ?? ""),
+    subject: contest?.subject ?? "",
     url: contest?.url ?? "",
     startsAt: toDateTimeLocalValue(contest ? new Date(contest.startsAt) : nextHalfHour()),
     notes: contest?.notes ?? "",
@@ -165,7 +264,11 @@ function ContestForm({ contest, onDone }: { contest: Contest | null; onDone: () 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!form.title.trim()) return setError("Give the contest a name.");
+    const isMock = kind === "mock";
+    const subject = form.subject.trim();
+    // A mock can go without a name: "GATE Overflow · Operating Systems".
+    const title = form.title.trim() || (isMock ? [source, subject || "Mock test"].join(" · ") : "");
+    if (!title) return setError("Give the contest a name.");
     const startsAt = new Date(form.startsAt);
     if (Number.isNaN(startsAt.getTime())) return setError("Pick a valid start time.");
 
@@ -173,8 +276,11 @@ function ContestForm({ contest, onDone }: { contest: Contest | null; onDone: () 
     try {
       await saveContest(
         {
-          title: form.title.trim(),
-          platform: form.platform.trim() || null,
+          kind,
+          title,
+          platform: isMock ? source : form.platform.trim() || null,
+          subject: isMock ? subject || null : null,
+          paper: isMock ? paper : null,
           url: form.url.trim() || null,
           startsAt: startsAt.toISOString(),
           notes: form.notes.trim() || null,
@@ -183,37 +289,135 @@ function ContestForm({ contest, onDone }: { contest: Contest | null; onDone: () 
       );
       onDone();
     } catch (saveError) {
-      setError(errorMessage(saveError, "Couldn't save the contest."));
+      setError(errorMessage(saveError, `Couldn't save the ${kind === "mock" ? "quiz / mock" : "contest"}.`));
       setSaving(false);
     }
   };
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
-      <label className="field">
-        <span className="field-label">Name</span>
-        <input className="input" value={form.title} onChange={update("title")} placeholder="Codeforces Round 1000 (Div. 2)" />
-      </label>
-      <div className="field-grid">
-        <label className="field">
-          <span className="field-label">Platform</span>
-          <input className="input" list="contest-platforms" value={form.platform} onChange={update("platform")} placeholder="Codeforces" />
-          <datalist id="contest-platforms">
-            {PLATFORMS.map((platform) => (
-              <option key={platform} value={platform} />
-            ))}
-          </datalist>
-        </label>
-        <label className="field">
-          <span className="field-label">Starts</span>
-          <input className="input" type="datetime-local" value={form.startsAt} onChange={update("startsAt")} />
-        </label>
+      <div className="segmented" role="radiogroup" aria-label="Type">
+        {KIND_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={kind === option.value}
+            onClick={() => setKind(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
+
+      {kind === "mock" ? (
+        <>
+          <div className="field">
+            <span className="field-label" id="mock-source-label">
+              Source
+            </span>
+            <div className="chip-row" role="group" aria-labelledby="mock-source-label">
+              {MOCK_SOURCES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className="chip"
+                  aria-pressed={source === option}
+                  onClick={() => setSource(option)}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field-grid">
+            <div className="field">
+              <span className="field-label" id="mock-paper-label">
+                Paper
+              </span>
+              <div className="segmented" role="radiogroup" aria-labelledby="mock-paper-label">
+                {GATE_PAPERS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={paper === option}
+                    onClick={() => setPaper(option)}
+                  >
+                    GATE {option}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="field">
+              <span className="field-label">
+                Subject <span className="field-optional">optional</span>
+              </span>
+              <input
+                className="input"
+                list="gate-subjects"
+                value={form.subject}
+                onChange={update("subject")}
+                placeholder="Operating Systems"
+              />
+              <datalist id="gate-subjects">
+                {GATE_SUBJECTS[paper].map((subject) => (
+                  <option key={subject} value={subject} />
+                ))}
+              </datalist>
+            </label>
+          </div>
+          <label className="field">
+            <span className="field-label">
+              Name <span className="field-optional">optional</span>
+            </span>
+            <input
+              className="input"
+              value={form.title}
+              onChange={update("title")}
+              placeholder={`${source} · ${form.subject.trim() || "Mock test"}`}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Starts</span>
+            <input className="input" type="datetime-local" value={form.startsAt} onChange={update("startsAt")} />
+          </label>
+        </>
+      ) : (
+        <>
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input className="input" value={form.title} onChange={update("title")} placeholder="Codeforces Round 1000 (Div. 2)" />
+          </label>
+          <div className="field-grid">
+            <label className="field">
+              <span className="field-label">Platform</span>
+              <input className="input" list="contest-platforms" value={form.platform} onChange={update("platform")} placeholder="Codeforces" />
+              <datalist id="contest-platforms">
+                {PLATFORMS.map((platform) => (
+                  <option key={platform} value={platform} />
+                ))}
+              </datalist>
+            </label>
+            <label className="field">
+              <span className="field-label">Starts</span>
+              <input className="input" type="datetime-local" value={form.startsAt} onChange={update("startsAt")} />
+            </label>
+          </div>
+        </>
+      )}
       <label className="field">
         <span className="field-label">
           Link <span className="field-optional">optional</span>
         </span>
-        <input className="input" type="url" inputMode="url" value={form.url} onChange={update("url")} placeholder="https://codeforces.com/contest/…" />
+        <input
+          className="input"
+          type="url"
+          inputMode="url"
+          value={form.url}
+          onChange={update("url")}
+          placeholder={kind === "mock" ? "https://gateoverflow.in/…" : "https://codeforces.com/contest/…"}
+        />
       </label>
       <label className="field">
         <span className="field-label">
@@ -227,7 +431,7 @@ function ContestForm({ contest, onDone }: { contest: Contest | null; onDone: () 
         </p>
       )}
       <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
-        {saving ? "Saving…" : contest ? "Save changes" : "Add contest"}
+        {saving ? "Saving…" : contest ? "Save changes" : kind === "mock" ? "Add quiz / mock" : "Add contest"}
       </button>
     </form>
   );

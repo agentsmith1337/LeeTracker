@@ -104,6 +104,12 @@ const MIGRATIONS: string[] = [
     sent_at TEXT NOT NULL DEFAULT ${NOW}
   );
   `,
+  `
+  -- Quizzes and mock tests (GATE, GATE Overflow, Made Easy, NPTEL) share the contests list.
+  ALTER TABLE contests ADD COLUMN kind TEXT NOT NULL DEFAULT 'contest' CHECK (kind IN ('contest', 'mock'));
+  ALTER TABLE contests ADD COLUMN subject TEXT;
+  ALTER TABLE contests ADD COLUMN paper TEXT CHECK (paper IN ('CSE', 'DA'));
+  `,
 ];
 
 /** Opens (creating if needed) the SQLite database and brings its schema up to date. */

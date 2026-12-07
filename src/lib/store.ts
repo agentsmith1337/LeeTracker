@@ -156,8 +156,8 @@ export async function saveContest(input: ContestInput, id?: string) {
   contests.setData((data) => [...data.filter((item) => item.id !== saved.id), saved]);
 }
 
-export function deleteContest(id: string) {
-  deleteWithUndo(contests, id, `/contests/${id}`, "Contest");
+export function deleteContest(id: string, label = "Contest") {
+  deleteWithUndo(contests, id, `/contests/${id}`, label);
 }
 
 // ---- lectures -------------------------------------------------------------

@@ -4,9 +4,10 @@ import { Link, usePathname } from "../lib/router.tsx";
 import { setTheme, type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 
-export const NAV_ITEMS: { to: string; label: string; icon: IconName }[] = [
+/** `short` is the label in the phone tab bar, where space is tight. */
+export const NAV_ITEMS: { to: string; label: string; short?: string; icon: IconName }[] = [
   { to: "/", label: "Revisions", icon: "today" },
-  { to: "/contests", label: "Contests", icon: "trophy" },
+  { to: "/contests", label: "Contests & Mocks", short: "Contests", icon: "trophy" },
   { to: "/lectures", label: "Lectures", icon: "lectures" },
 ];
 
@@ -73,7 +74,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="main">{children}</main>
 
       <nav className="tabbar" aria-label="Main">
-        {[...NAV_ITEMS, { to: "/more", label: "More", icon: "more" as const }].map((item) => (
+        {[...NAV_ITEMS, { to: "/more", label: "More", short: undefined, icon: "more" as const }].map((item) => (
           <Link
             key={item.to}
             to={item.to}
@@ -83,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="tab-icon">
               <Icon name={item.icon} size={22} />
             </span>
-            {item.label}
+            {item.short ?? item.label}
           </Link>
         ))}
       </nav>
