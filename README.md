@@ -1,36 +1,83 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LeeTrack
 
-## Getting Started
+A personal study tracker:
 
-First, run the development server:
+- **Revisions**: spaced repetition for coding problems, riddles and quant. Paste a problem URL and LeeTrack names it and detects the platform (LeetCode, Codeforces, GFG, AtCoder, CodeChef, CSES, Code 360, InterviewBit, HackerRank). When something is due, one tap pushes it out 1 week, 1 month or 3 months.
+- **Contests**: rounds you plan to sit, with live countdowns.
+- **Lectures**: import a YouTube playlist and tick videos off in order, with progress and an "Up next" shortcut.
+
+It runs as one small Node server that you can open from your laptop and install on your phone.
+
+## Quick start
+
+You need **Node.js 22.18 or newer** (`node -v`). Nothing else: no database server, no Docker, no Android SDK.
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The server prints its addresses:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+  LeeTrack (dev) is running
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+  Local:    http://localhost:3000
+  Network:  http://192.168.1.5:3000   ← open this on your phone
+```
 
-## Learn More
+Open it, create an account, and you're done. Your data is stored in `data/leetrack.db`, which is created automatically.
 
-To learn more about Next.js, take a look at the following resources:
+## Use it on your phone
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Keep the PC and phone on the same Wi-Fi and start the server (`npm start` after a build, or `npm run dev`).
+2. On the phone, open the **Network** address the server printed.
+3. If the page doesn't load, the PC's firewall is blocking it. On Windows, allow **Node.js** on **Private networks** (Windows usually asks the first time you run the server).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Install it as an app
 
-## Deploy on Vercel
+LeeTrack is an installable web app (PWA): it gets its own icon, opens full-screen, and has no browser bar.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **Over HTTPS or on `localhost`:** in Chrome, open the **⋮** menu and choose **Install app** (or use the **Install LeeTrack** button on the *More* tab). On iPhone, use Safari's **Share → Add to Home Screen**.
+- **Over plain `http://192.168.x.x` on your home Wi-Fi:** Chrome only installs apps from secure origins. Pick one of:
+  - **One-time Chrome setting (simplest):** on the phone, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, enter your server address (for example `http://192.168.1.5:3000`), set the flag to **Enabled**, then tap **Relaunch**. *Install app* now works.
+  - **Tailscale (also works away from home):** install [Tailscale](https://tailscale.com) on the PC and phone, then run `tailscale serve --bg 3000` on the PC. Open the `https://<your-pc>.<tailnet>.ts.net` address it prints on the phone and install from there.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Everyday commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with hot reload |
+| `npm run build` then `npm start` | Production build, served by the same one-process server |
+| `npm test` | API and logic tests (in-memory database) |
+| `npm run typecheck` | TypeScript check |
+
+Optional settings (`PORT`, `HOST`, `DATABASE_FILE`) go in `.env`; see `.env.example`.
+
+**Backups:** stop the server and copy `data/leetrack.db`. That one file is all your data.
+
+## Upgrading from v1 (Next.js + Postgres)
+
+Your old data can be copied across once. With the old Postgres running:
+
+```bash
+npm run import:postgres          # uses DATABASE_URL from your existing .env
+# or
+npm run import:postgres -- postgresql://user:pass@localhost:5432/leetrack
+```
+
+Accounts, passwords, revisions, contests and lecture progress all carry over. The script refuses to run if `data/leetrack.db` already has users, so it can't create duplicates. After that you can uninstall Postgres.
+
+## How it's built
+
+```
+server/   Hono API on Node's built-in http + node:sqlite (no ORM, no codegen)
+  main.ts   one server: /api/* → API; everything else → Vite (dev) or dist/ (prod)
+  app.ts    routes + validation        db.ts    schema + migrations (PRAGMA user_version)
+  auth.ts   bcrypt passwords, HttpOnly session cookie, same-origin check
+src/      React UI (Vite). No CSS framework: one stylesheet with light/dark tokens
+shared/   types, date maths and URL parsing used by both sides
+public/   PWA manifest, service worker, icons
+```
+
+The server runs TypeScript directly through Node's built-in type stripping, so there is no compile step for the backend.

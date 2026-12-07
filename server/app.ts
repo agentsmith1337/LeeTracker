@@ -1,0 +1,527 @@
+import { Hono } from "hono";
+import { isDateString } from "../shared/dates.ts";
+import { detectPlatform, extractProblemName } from "../shared/problems.ts";
+import {
+  CATEGORIES,
+  type Contest,
+  type LecturePlaylist,
+  type LectureVideo,
+  type Revision,
+  type RevisionCategory,
+} from "../shared/types.ts";
+import {
+  type AppEnv,
+  endSession,
+  getUser,
+  hashPassword,
+  requireUser,
+  sameOrigin,
+  startSession,
+  verifyPassword,
+} from "./auth.ts";
+import { type Db, newId, transaction } from "./db.ts";
+import { extractPlaylistId, fetchPlaylistVideos } from "./youtube.ts";
+
+/** Thrown inside handlers to return a 4xx with a user-facing message. */
+class HttpError extends Error {
+  status: 400 | 401 | 404 | 409;
+  constructor(status: 400 | 401 | 404 | 409, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Body = Record<string, unknown>;
+
+// ---- input helpers --------------------------------------------------------
+
+function optionalText(value: unknown, max = 2000): string | null {
+  if (value === undefined || value === null) return null;
+  const text = String(value).trim().slice(0, max);
+  return text || null;
+}
+
+function requiredText(value: unknown, field: string, max = 300): string {
+  const text = optionalText(value, max);
+  if (!text) throw new HttpError(400, `${field} is required.`);
+  return text;
+}
+
+function optionalUrl(value: unknown, label = "link"): string | null {
+  const text = optionalText(value, 2000);
+  if (!text) return null;
+  try {
+    const parsed = new URL(text);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error();
+  } catch {
+    throw new HttpError(400, `Please enter a valid ${label} (starting with http:// or https://).`);
+  }
+  return text;
+}
+
+function revisionDate(value: unknown): string {
+  const text = String(value ?? "");
+  if (!isDateString(text)) throw new HttpError(400, "Please pick a valid revision date.");
+  return text;
+}
+
+function contestStart(value: unknown): string {
+  const date = new Date(String(value ?? ""));
+  if (Number.isNaN(date.getTime())) {
+    throw new HttpError(400, "A valid start date and time is required.");
+  }
+  return date.toISOString();
+}
+
+async function readJson(c: { req: { json: () => Promise<unknown> } }): Promise<Body> {
+  try {
+    const body = await c.req.json();
+    if (body && typeof body === "object" && !Array.isArray(body)) return body as Body;
+  } catch {
+    // handled below
+  }
+  throw new HttpError(400, "Expected a JSON object body.");
+}
+
+// ---- row mappers ----------------------------------------------------------
+
+type RevisionRow = {
+  id: string;
+  category: RevisionCategory;
+  title: string;
+  description: string | null;
+  url: string | null;
+  platform: string | null;
+  revision_date: string;
+  created_at: string;
+};
+
+const toRevision = (row: RevisionRow): Revision => ({
+  id: row.id,
+  category: row.category,
+  title: row.title,
+  description: row.description,
+  url: row.url,
+  platform: row.platform,
+  revisionDate: row.revision_date,
+  createdAt: row.created_at,
+});
+
+type ContestRow = {
+  id: string;
+  title: string;
+  platform: string | null;
+  url: string | null;
+  starts_at: string;
+  notes: string | null;
+  created_at: string;
+};
+
+const toContest = (row: ContestRow): Contest => ({
+  id: row.id,
+  title: row.title,
+  platform: row.platform,
+  url: row.url,
+  startsAt: row.starts_at,
+  notes: row.notes,
+  createdAt: row.created_at,
+});
+
+type VideoRow = {
+  id: string;
+  playlist_id: string;
+  position: number;
+  title: string;
+  video_id: string | null;
+  url: string | null;
+  watched: number;
+};
+
+const toVideo = (row: VideoRow): LectureVideo => ({
+  id: row.id,
+  position: row.position,
+  title: row.title,
+  videoId: row.video_id,
+  url: row.url,
+  watched: row.watched === 1,
+});
+
+type PlaylistRow = {
+  id: string;
+  url: string;
+  title: string | null;
+  sort_order: number;
+  created_at: string;
+};
+
+// ---- app ------------------------------------------------------------------
+
+export interface AppOptions {
+  /** Override YouTube fetching (used by tests). */
+  fetchPlaylist?: typeof fetchPlaylistVideos;
+}
+
+export function createApp(db: Db, options: AppOptions = {}) {
+  const fetchPlaylist = options.fetchPlaylist ?? fetchPlaylistVideos;
+  const app = new Hono<AppEnv>().basePath("/api");
+
+  app.use("*", sameOrigin);
+
+  app.onError((error, c) => {
+    if (error instanceof HttpError) {
+      return c.json({ error: error.message }, error.status);
+    }
+    console.error(error);
+    return c.json({ error: "Something went wrong on the server." }, 500);
+  });
+
+  app.notFound((c) => c.json({ error: "Not found." }, 404));
+
+  app.get("/health", (c) => c.json({ ok: true }));
+
+  // ---- auth ---------------------------------------------------------------
+
+  app.post("/auth/signup", async (c) => {
+    const body = await readJson(c);
+    const email = requiredText(body.email, "Email", 254).toLowerCase();
+    const password = String(body.password ?? "");
+    const name = optionalText(body.name, 100);
+
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+      throw new HttpError(400, "Please enter a valid email address.");
+    }
+    if (password.length < 6) {
+      throw new HttpError(400, "Password must be at least 6 characters.");
+    }
+    if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) {
+      throw new HttpError(409, "An account with this email already exists.");
+    }
+
+    const id = newId();
+    db.prepare(
+      "INSERT INTO users (id, email, password_hash, name) VALUES (?, ?, ?, ?)",
+    ).run(id, email, await hashPassword(password), name);
+
+    startSession(c, db, id);
+    return c.json(getUser(db, id), 201);
+  });
+
+  app.post("/auth/login", async (c) => {
+    const body = await readJson(c);
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+
+    const row = db
+      .prepare("SELECT id, password_hash FROM users WHERE email = ?")
+      .get(email) as { id: string; password_hash: string } | undefined;
+
+    if (!row || !(await verifyPassword(password, row.password_hash))) {
+      throw new HttpError(401, "Invalid email or password.");
+    }
+
+    startSession(c, db, row.id);
+    return c.json(getUser(db, row.id));
+  });
+
+  app.post("/auth/logout", (c) => {
+    endSession(c, db);
+    return c.json({ ok: true });
+  });
+
+  // Everything below requires a signed-in user.
+  const authed = requireUser(db);
+
+  app.get("/auth/me", authed, (c) => {
+    const user = getUser(db, c.var.userId);
+    if (!user) throw new HttpError(401, "Please sign in.");
+    return c.json(user);
+  });
+
+  // ---- revisions ----------------------------------------------------------
+
+  app.get("/revisions", authed, (c) => {
+    const rows = db
+      .prepare(
+        "SELECT * FROM revisions WHERE user_id = ? ORDER BY revision_date, created_at",
+      )
+      .all(c.var.userId) as RevisionRow[];
+    return c.json(rows.map(toRevision));
+  });
+
+  app.post("/revisions", authed, async (c) => {
+    const body = await readJson(c);
+    const category = body.category as RevisionCategory;
+    if (!CATEGORIES.includes(category)) {
+      throw new HttpError(400, "Pick a category: Coding, Riddle, or Quant.");
+    }
+
+    const url = optionalUrl(body.url, category === "CODING" ? "problem URL" : "link");
+    if (category === "CODING" && !url) {
+      throw new HttpError(400, "Coding revisions need a problem URL.");
+    }
+
+    const title =
+      optionalText(body.title, 300) ??
+      (category === "CODING" && url ? extractProblemName(url) : null);
+    if (!title) throw new HttpError(400, "Title is required.");
+
+    const id = newId();
+    db.prepare(
+      `INSERT INTO revisions (id, user_id, category, title, description, url, platform, revision_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      c.var.userId,
+      category,
+      title,
+      optionalText(body.description),
+      url,
+      category === "CODING" && url ? detectPlatform(url) : null,
+      revisionDate(body.revisionDate),
+    );
+
+    const row = db.prepare("SELECT * FROM revisions WHERE id = ?").get(id) as RevisionRow;
+    return c.json(toRevision(row), 201);
+  });
+
+  function ownedRevision(id: string, userId: string): RevisionRow {
+    const row = db
+      .prepare("SELECT * FROM revisions WHERE id = ? AND user_id = ?")
+      .get(id, userId) as RevisionRow | undefined;
+    if (!row) throw new HttpError(404, "Revision not found.");
+    return row;
+  }
+
+  app.patch("/revisions/:id", authed, async (c) => {
+    const existing = ownedRevision(c.req.param("id"), c.var.userId);
+    const body = await readJson(c);
+
+    const url = "url" in body ? optionalUrl(body.url) : existing.url;
+    if (existing.category === "CODING" && !url) {
+      throw new HttpError(400, "Coding revisions need a problem URL.");
+    }
+
+    const next = {
+      title: "title" in body ? requiredText(body.title, "Title") : existing.title,
+      description: "description" in body ? optionalText(body.description) : existing.description,
+      url,
+      platform:
+        existing.category === "CODING" && url !== existing.url && url
+          ? detectPlatform(url)
+          : existing.platform,
+      revision_date:
+        "revisionDate" in body ? revisionDate(body.revisionDate) : existing.revision_date,
+    };
+
+    db.prepare(
+      `UPDATE revisions SET title = ?, description = ?, url = ?, platform = ?, revision_date = ?
+       WHERE id = ?`,
+    ).run(next.title, next.description, next.url, next.platform, next.revision_date, existing.id);
+
+    return c.json(toRevision({ ...existing, ...next }));
+  });
+
+  app.delete("/revisions/:id", authed, (c) => {
+    const existing = ownedRevision(c.req.param("id"), c.var.userId);
+    db.prepare("DELETE FROM revisions WHERE id = ?").run(existing.id);
+    return c.json({ ok: true });
+  });
+
+  // ---- contests -----------------------------------------------------------
+
+  app.get("/contests", authed, (c) => {
+    const rows = db
+      .prepare("SELECT * FROM contests WHERE user_id = ? ORDER BY starts_at")
+      .all(c.var.userId) as ContestRow[];
+    return c.json(rows.map(toContest));
+  });
+
+  function contestFields(body: Body) {
+    return {
+      title: requiredText(body.title, "Title"),
+      platform: optionalText(body.platform, 60),
+      url: optionalUrl(body.url, "contest URL"),
+      starts_at: contestStart(body.startsAt),
+      notes: optionalText(body.notes),
+    };
+  }
+
+  app.post("/contests", authed, async (c) => {
+    const fields = contestFields(await readJson(c));
+    const id = newId();
+    db.prepare(
+      `INSERT INTO contests (id, user_id, title, platform, url, starts_at, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, c.var.userId, fields.title, fields.platform, fields.url, fields.starts_at, fields.notes);
+
+    const row = db.prepare("SELECT * FROM contests WHERE id = ?").get(id) as ContestRow;
+    return c.json(toContest(row), 201);
+  });
+
+  function ownedContest(id: string, userId: string): ContestRow {
+    const row = db
+      .prepare("SELECT * FROM contests WHERE id = ? AND user_id = ?")
+      .get(id, userId) as ContestRow | undefined;
+    if (!row) throw new HttpError(404, "Contest not found.");
+    return row;
+  }
+
+  app.patch("/contests/:id", authed, async (c) => {
+    const existing = ownedContest(c.req.param("id"), c.var.userId);
+    const body = await readJson(c);
+    const fields = contestFields({
+      title: existing.title,
+      platform: existing.platform,
+      url: existing.url,
+      startsAt: existing.starts_at,
+      notes: existing.notes,
+      ...body,
+    });
+
+    db.prepare(
+      `UPDATE contests SET title = ?, platform = ?, url = ?, starts_at = ?, notes = ?
+       WHERE id = ?`,
+    ).run(fields.title, fields.platform, fields.url, fields.starts_at, fields.notes, existing.id);
+
+    return c.json(toContest({ ...existing, ...fields }));
+  });
+
+  app.delete("/contests/:id", authed, (c) => {
+    const existing = ownedContest(c.req.param("id"), c.var.userId);
+    db.prepare("DELETE FROM contests WHERE id = ?").run(existing.id);
+    return c.json({ ok: true });
+  });
+
+  // ---- lectures -----------------------------------------------------------
+
+  function loadPlaylists(userId: string, onlyId?: string): LecturePlaylist[] {
+    const playlists = (
+      onlyId
+        ? db.prepare("SELECT * FROM playlists WHERE user_id = ? AND id = ?").all(userId, onlyId)
+        : db
+            .prepare(
+              "SELECT * FROM playlists WHERE user_id = ? ORDER BY sort_order, created_at DESC",
+            )
+            .all(userId)
+    ) as PlaylistRow[];
+
+    const videos = db
+      .prepare(
+        `SELECT v.* FROM videos v JOIN playlists p ON p.id = v.playlist_id
+         WHERE p.user_id = ? ORDER BY v.position`,
+      )
+      .all(userId) as VideoRow[];
+
+    const byPlaylist = new Map<string, LectureVideo[]>();
+    for (const row of videos) {
+      const list = byPlaylist.get(row.playlist_id) ?? [];
+      list.push(toVideo(row));
+      byPlaylist.set(row.playlist_id, list);
+    }
+
+    return playlists.map((row) => ({
+      id: row.id,
+      url: row.url,
+      title: row.title,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      videos: byPlaylist.get(row.id) ?? [],
+    }));
+  }
+
+  app.get("/lectures", authed, (c) => c.json(loadPlaylists(c.var.userId)));
+
+  app.post("/lectures/import", authed, async (c) => {
+    const body = await readJson(c);
+    const url = requiredText(body.url, "Playlist URL", 2000);
+    const playlistId = extractPlaylistId(url);
+    if (!playlistId) {
+      throw new HttpError(400, "That doesn't look like a YouTube playlist link (it needs ?list=…).");
+    }
+
+    let fetched: Awaited<ReturnType<typeof fetchPlaylistVideos>>;
+    try {
+      fetched = await fetchPlaylist(playlistId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not load that playlist.";
+      throw new HttpError(400, `${message} Check that the playlist is public.`);
+    }
+
+    const userId = c.var.userId;
+    const id = newId();
+    transaction(db, () => {
+      db.prepare("UPDATE playlists SET sort_order = sort_order + 1 WHERE user_id = ?").run(userId);
+      db.prepare(
+        "INSERT INTO playlists (id, user_id, url, title, sort_order) VALUES (?, ?, ?, ?, 0)",
+      ).run(id, userId, url, fetched.title);
+
+      const insertVideo = db.prepare(
+        `INSERT INTO videos (id, playlist_id, position, title, video_id, url)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      for (const video of fetched.videos) {
+        insertVideo.run(
+          newId(),
+          id,
+          video.position,
+          video.title,
+          video.videoId,
+          `https://www.youtube.com/watch?v=${video.videoId}&list=${playlistId}`,
+        );
+      }
+    });
+
+    return c.json(loadPlaylists(userId, id)[0], 201);
+  });
+
+  app.patch("/lectures/reorder", authed, async (c) => {
+    const body = await readJson(c);
+    const orderedIds = body.orderedIds;
+    const userId = c.var.userId;
+
+    const owned = db
+      .prepare("SELECT id FROM playlists WHERE user_id = ?")
+      .all(userId) as { id: string }[];
+    const ownedIds = new Set(owned.map((row) => row.id));
+
+    if (
+      !Array.isArray(orderedIds) ||
+      orderedIds.length !== ownedIds.size ||
+      new Set(orderedIds).size !== orderedIds.length ||
+      orderedIds.some((id) => !ownedIds.has(id as string))
+    ) {
+      throw new HttpError(400, "Invalid playlist order. Refresh and try again.");
+    }
+
+    transaction(db, () => {
+      const update = db.prepare("UPDATE playlists SET sort_order = ? WHERE id = ?");
+      orderedIds.forEach((id, index) => update.run(index, id as string));
+    });
+
+    return c.json({ ok: true });
+  });
+
+  app.delete("/lectures/:id", authed, (c) => {
+    const result = db
+      .prepare("DELETE FROM playlists WHERE id = ? AND user_id = ?")
+      .run(c.req.param("id"), c.var.userId);
+    if (result.changes === 0) throw new HttpError(404, "Playlist not found.");
+    return c.json({ ok: true });
+  });
+
+  app.patch("/lectures/videos/:id", authed, async (c) => {
+    const body = await readJson(c);
+    const result = db
+      .prepare(
+        `UPDATE videos SET watched = ?
+         WHERE id = ? AND playlist_id IN (SELECT id FROM playlists WHERE user_id = ?)`,
+      )
+      .run(body.watched ? 1 : 0, c.req.param("id"), c.var.userId);
+    if (result.changes === 0) throw new HttpError(404, "Video not found.");
+
+    const row = db.prepare("SELECT * FROM videos WHERE id = ?").get(c.req.param("id")) as VideoRow;
+    return c.json(toVideo(row));
+  });
+
+  return app;
+}
