@@ -3,9 +3,12 @@ import { isDateString } from "../shared/dates.ts";
 import { detectPlatform, extractProblemName } from "../shared/problems.ts";
 import {
   CATEGORIES,
+  CONTEST_LEAD_OPTIONS,
   type Contest,
   type LecturePlaylist,
   type LectureVideo,
+  type NotificationSettings,
+  type NotificationState,
   type Revision,
   type RevisionCategory,
 } from "../shared/types.ts";
@@ -20,6 +23,8 @@ import {
   verifyPassword,
 } from "./auth.ts";
 import { type Db, newId, transaction } from "./db.ts";
+import { getSettings, isTimeZone, saveSettings, sendToUser, userSubscriptions } from "./notifier.ts";
+import { createPushSender, isPushEndpoint, type PushSender, vapidKeys } from "./push.ts";
 import { extractPlaylistId, fetchPlaylistVideos } from "./youtube.ts";
 
 /** Thrown inside handlers to return a 4xx with a user-facing message. */
@@ -159,10 +164,13 @@ type PlaylistRow = {
 export interface AppOptions {
   /** Override YouTube fetching (used by tests). */
   fetchPlaylist?: typeof fetchPlaylistVideos;
+  /** Override push delivery (used by tests). */
+  sendPush?: PushSender;
 }
 
 export function createApp(db: Db, options: AppOptions = {}) {
   const fetchPlaylist = options.fetchPlaylist ?? fetchPlaylistVideos;
+  const sendPush = options.sendPush ?? createPushSender(db);
   const app = new Hono<AppEnv>().basePath("/api");
 
   app.use("*", sameOrigin);
@@ -521,6 +529,104 @@ export function createApp(db: Db, options: AppOptions = {}) {
 
     const row = db.prepare("SELECT * FROM videos WHERE id = ?").get(c.req.param("id")) as VideoRow;
     return c.json(toVideo(row));
+  });
+
+  // ---- notifications ------------------------------------------------------
+
+  function notificationState(userId: string): NotificationState {
+    return {
+      publicKey: vapidKeys(db).publicKey,
+      settings: getSettings(db, userId),
+      devices: userSubscriptions(db, userId).length,
+    };
+  }
+
+  function mergeSettings(current: NotificationSettings, body: Body): NotificationSettings {
+    const next = { ...current };
+    if ("timeZone" in body) {
+      const zone = String(body.timeZone ?? "");
+      if (!isTimeZone(zone)) throw new HttpError(400, "Unknown time zone.");
+      next.timeZone = zone;
+    }
+    if ("daily" in body) next.daily = Boolean(body.daily);
+    if ("contests" in body) next.contests = Boolean(body.contests);
+    if ("dailyTime" in body) {
+      const text = String(body.dailyTime ?? "");
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(text)) throw new HttpError(400, "Pick a time like 09:00.");
+      next.dailyTime = text;
+    }
+    if ("contestLeadMinutes" in body) {
+      const minutes = Number(body.contestLeadMinutes);
+      if (!(CONTEST_LEAD_OPTIONS as readonly number[]).includes(minutes)) {
+        throw new HttpError(400, "Pick one of the reminder times offered.");
+      }
+      next.contestLeadMinutes = minutes;
+    }
+    return next;
+  }
+
+  /** Checks a base64url key from the browser and its decoded length. */
+  function pushKey(value: unknown, bytes: number): string {
+    const text = String(value ?? "");
+    if (!/^[A-Za-z0-9_-]+=*$/.test(text) || Buffer.from(text, "base64url").length !== bytes) {
+      throw new HttpError(400, "That push subscription is not valid.");
+    }
+    return text;
+  }
+
+  app.get("/notifications", authed, (c) => c.json(notificationState(c.var.userId)));
+
+  app.patch("/notifications/settings", authed, async (c) => {
+    const userId = c.var.userId;
+    saveSettings(db, userId, mergeSettings(getSettings(db, userId), await readJson(c)));
+    return c.json(notificationState(userId));
+  });
+
+  // Called by a device after the browser grants permission and subscribes.
+  app.post("/notifications/subscribe", authed, async (c) => {
+    const userId = c.var.userId;
+    const body = await readJson(c);
+    const subscription = (body.subscription ?? {}) as { endpoint?: unknown; keys?: Record<string, unknown> };
+    const endpoint = String(subscription.endpoint ?? "");
+    if (!isPushEndpoint(endpoint)) {
+      throw new HttpError(400, "This browser's push service isn't supported.");
+    }
+    const p256dh = pushKey(subscription.keys?.p256dh, 65);
+    const auth = pushKey(subscription.keys?.auth, 16);
+    const settings = mergeSettings(getSettings(db, userId), "timeZone" in body ? { timeZone: body.timeZone } : {});
+
+    transaction(db, () => {
+      // A device belongs to whoever signed in on it last.
+      db.prepare(
+        `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth) VALUES (?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+      ).run(endpoint, userId, p256dh, auth);
+      // Saving also creates the settings row the reminder loop looks for.
+      saveSettings(db, userId, settings);
+    });
+    return c.json(notificationState(userId), 201);
+  });
+
+  app.post("/notifications/unsubscribe", authed, async (c) => {
+    const body = await readJson(c);
+    db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").run(
+      String(body.endpoint ?? ""),
+      c.var.userId,
+    );
+    return c.json(notificationState(c.var.userId));
+  });
+
+  app.post("/notifications/test", authed, async (c) => {
+    const userId = c.var.userId;
+    const devices = userSubscriptions(db, userId).length;
+    if (devices === 0) throw new HttpError(400, "Turn on notifications on a device first.");
+    const sent = await sendToUser(db, sendPush, userId, {
+      title: "Notifications are working",
+      body: "Revision and contest reminders will look like this.",
+      url: "/more",
+      tag: "test",
+    });
+    return c.json({ sent, devices });
   });
 
   return app;

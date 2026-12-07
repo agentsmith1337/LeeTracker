@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { User } from "../../shared/types.ts";
 import { ApiError, api, onUnauthorized } from "./api.ts";
+import { forgetThisDevice } from "./push.ts";
 import { resetStores } from "./store.ts";
 
 type AuthState =
@@ -55,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState({ status: "signed-in", user });
       },
       async logout() {
+        // While still signed in: stop this device receiving the account's reminders.
+        await forgetThisDevice();
         await api("/auth/logout", { method: "POST" }).catch(() => {});
         resetStores();
         setState({ status: "signed-out" });

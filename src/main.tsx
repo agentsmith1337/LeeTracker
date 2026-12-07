@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { navigate } from "./lib/router.tsx";
 import { readTheme, setTheme } from "./lib/theme.ts";
 import "./styles.css";
 
@@ -13,10 +14,14 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-// The service worker gives the installed app an offline shell. Only in
-// production builds, and only where browsers allow it (HTTPS or localhost).
-if (import.meta.env.PROD && "serviceWorker" in navigator && window.isSecureContext) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js");
+// The service worker gives the installed app an offline shell and receives
+// reminder notifications. Browsers only allow it on HTTPS or localhost (or an
+// address allowed through the Chrome setting described in the README).
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register("/sw.js");
+
+  // Tapping a notification while the app is open moves it to that page.
+  navigator.serviceWorker.addEventListener("message", (event: MessageEvent<{ type?: string; path?: string }>) => {
+    if (event.data?.type === "navigate" && event.data.path) navigate(event.data.path);
   });
 }

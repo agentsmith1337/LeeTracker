@@ -72,6 +72,38 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX videos_playlist_position ON videos(playlist_id, position);
   `,
+  `
+  -- Server-wide values, e.g. the generated Web Push (VAPID) key pair.
+  CREATE TABLE app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  -- One row per device that turned on notifications.
+  CREATE TABLE push_subscriptions (
+    endpoint   TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX push_subscriptions_user ON push_subscriptions(user_id);
+
+  CREATE TABLE notification_settings (
+    user_id              TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    time_zone            TEXT NOT NULL DEFAULT 'UTC',
+    daily_enabled        INTEGER NOT NULL DEFAULT 1,
+    daily_time           TEXT NOT NULL DEFAULT '09:00',
+    contest_enabled      INTEGER NOT NULL DEFAULT 1,
+    contest_lead_minutes INTEGER NOT NULL DEFAULT 30
+  );
+
+  -- Reminders already sent, so each one goes out once (keys like "daily:<user>:<date>").
+  CREATE TABLE sent_notifications (
+    key     TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL DEFAULT ${NOW}
+  );
+  `,
 ];
 
 /** Opens (creating if needed) the SQLite database and brings its schema up to date. */

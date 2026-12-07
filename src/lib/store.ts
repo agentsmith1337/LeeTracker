@@ -8,6 +8,7 @@ import type {
   RevisionInput,
 } from "../../shared/types.ts";
 import { api, errorMessage } from "./api.ts";
+import { resetPush } from "./push.ts";
 import { showError, showToast } from "./toast.ts";
 
 // ---- generic resource -----------------------------------------------------
@@ -215,4 +216,5 @@ export function resetStores() {
   revisions.reset();
   contests.reset();
   playlists.reset();
+  resetPush();
 }

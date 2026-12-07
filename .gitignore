@@ -38,7 +38,3 @@ next-env.d.ts
 *.tsbuildinfo
 /src/generated/
 /storage/
-mobile/node_modules/
-mobile/.expo/
-mobile/android/
-mobile/ios/

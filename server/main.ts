@@ -7,6 +7,8 @@ import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { pruneExpiredSessions } from "./auth.ts";
 import { openDatabase } from "./db.ts";
+import { startNotifier } from "./notifier.ts";
+import { createPushSender } from "./push.ts";
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 
@@ -19,7 +21,9 @@ const DB_FILE = process.env.DATABASE_FILE ?? path.join(ROOT, "data", "leetrack.d
 const db = openDatabase(DB_FILE);
 pruneExpiredSessions(db);
 
-const api = getRequestListener(createApp(db).fetch);
+const sendPush = createPushSender(db);
+const api = getRequestListener(createApp(db, { sendPush }).fetch);
+const stopNotifier = startNotifier(db, sendPush);
 let frontend: Handler = () => {};
 
 const server = http.createServer((req, res) => {
@@ -64,6 +68,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 });
 
 function shutdown() {
+  stopNotifier();
   server.close();
   db.close();
   process.exit(0);

@@ -1,5 +1,27 @@
 // Shapes exchanged between the API server and the browser client.
 
+export interface NotificationSettings {
+  /** IANA zone of the user's device, so "9:00" means 9:00 for them. */
+  timeZone: string;
+  /** Morning summary of revisions that are due. */
+  daily: boolean;
+  /** "HH:MM", 24-hour. */
+  dailyTime: string;
+  /** Heads-up before a contest starts. */
+  contests: boolean;
+  contestLeadMinutes: number;
+}
+
+export interface NotificationState {
+  /** VAPID public key the browser subscribes with. */
+  publicKey: string;
+  settings: NotificationSettings;
+  /** How many of the user's devices are subscribed. */
+  devices: number;
+}
+
+export const CONTEST_LEAD_OPTIONS = [10, 30, 60, 180, 1440] as const;
+
 export const CATEGORIES = ["CODING", "RIDDLE", "QUANT"] as const;
 export type RevisionCategory = (typeof CATEGORIES)[number];
 

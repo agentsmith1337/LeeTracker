@@ -60,6 +60,7 @@ const PATHS = {
   play: <path d="M7 4.5v15l12-7.5z" />,
   download: <path d="M12 3.5v12M6.5 10l5.5 5.5 5.5-5.5M4 20.5h16" />,
   sparkle: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5" />,
+  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;
