@@ -350,7 +350,8 @@ function RevisionActivity({ year, today }: { year: number; today: string }) {
             }}
           />
           <p className="heatmap-hint">
-            A revision counts when you tap “Revised it? Next review in…” on a due card. Shades: 1 · 2–3 · 4–6 · 7+.
+            A revision counts when you tick its circle (or use the “Revised it?” buttons on a due card) and choose the
+            next review date. Shades: 1 · 2–3 · 4–6 · 7+.
           </p>
 
           <button

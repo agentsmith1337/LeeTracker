@@ -203,6 +203,12 @@ describe("revision activity", () => {
       400,
     );
 
+    // Undo takes the tick back and restores the date.
+    const undone = await call("PATCH", `/revisions/${two.data.id}`, { revisionDate: "2030-01-01", uncompletedOn: "2030-01-03" });
+    assert.equal(undone.data.revisionDate, "2030-01-01");
+    assert.deepEqual((await call("GET", "/revisions/activity")).data, [{ date: "2030-01-03", count: 1 }]);
+    await call("PATCH", `/revisions/${two.data.id}`, { revisionDate: "2030-02-01", completedOn: "2030-01-03" });
+
     // History stays when the revision is deleted.
     await call("DELETE", `/revisions/${one.data.id}`);
     assert.deepEqual((await call("GET", "/revisions/activity")).data, [{ date: "2030-01-03", count: 2 }]);

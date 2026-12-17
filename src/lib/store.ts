@@ -140,11 +140,33 @@ export async function rescheduleRevision(id: string, revisionDate: string, { com
   if (completedOn) bumpActivity(completedOn, 1);
   try {
     await api(`/revisions/${id}`, { method: "PATCH", body: { revisionDate, completedOn } });
-    showToast(`${completed ? "Revised · next" : "Next"} review ${formatDisplayDate(revisionDate)}`);
+    if (!completedOn) {
+      showToast(`Next review ${formatDisplayDate(revisionDate)}`);
+      return;
+    }
+    showToast(`Revised · next review ${formatDisplayDate(revisionDate)}`, {
+      duration: 6000,
+      action: { label: "Undo", run: () => void undoCompletion(before, completedOn) },
+    });
   } catch (error) {
     revisions.setData((data) => data.map((item) => (item.id === id ? before : item)));
     if (completedOn) bumpActivity(completedOn, -1);
     showError(errorMessage(error, "Couldn't reschedule."));
+  }
+}
+
+async function undoCompletion(before: Revision, completedOn: string) {
+  revisions.setData((data) => data.map((item) => (item.id === before.id ? before : item)));
+  bumpActivity(completedOn, -1);
+  try {
+    await api(`/revisions/${before.id}`, {
+      method: "PATCH",
+      body: { revisionDate: before.revisionDate, uncompletedOn: completedOn },
+    });
+  } catch (error) {
+    showError(errorMessage(error, "Couldn't undo that."));
+    void revisions.load();
+    void revisionActivity.load();
   }
 }
 

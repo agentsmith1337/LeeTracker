@@ -358,6 +358,8 @@ export function createApp(db: Db, options: AppOptions = {}) {
     // `completedOn` (the user's local date) logs that the revision was actually done,
     // as opposed to just being moved to another day.
     const completedOn = body.completedOn == null ? null : dayParam(body.completedOn);
+    // `uncompletedOn` takes that back (the Undo after a mistaken tick).
+    const uncompletedOn = body.uncompletedOn == null ? null : dayParam(body.uncompletedOn);
 
     transaction(db, () => {
       db.prepare(
@@ -368,6 +370,9 @@ export function createApp(db: Db, options: AppOptions = {}) {
         db.prepare(
           "INSERT OR IGNORE INTO revision_logs (id, user_id, revision_id, date) VALUES (?, ?, ?, ?)",
         ).run(newId(), c.var.userId, existing.id, completedOn);
+      }
+      if (uncompletedOn) {
+        db.prepare("DELETE FROM revision_logs WHERE revision_id = ? AND date = ?").run(existing.id, uncompletedOn);
       }
     });
 

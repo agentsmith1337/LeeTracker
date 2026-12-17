@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import {
+  addDays,
   addMonths,
   addWeeks,
   daysUntil,
@@ -26,16 +27,42 @@ export const RevisionCard = memo(function RevisionCard({
   revision: Revision;
   today: string;
 }) {
+  // `picking` moves the date without counting it; `completing` logs a revision first.
   const [picking, setPicking] = useState(false);
   const [pickedDate, setPickedDate] = useState(revision.revisionDate);
+  const [completing, setCompleting] = useState(false);
+  const [customNext, setCustomNext] = useState(false);
+  const [nextDate, setNextDate] = useState(() => addWeeks(1));
   const meta = CATEGORY_META[revision.category];
   const days = daysUntil(revision.revisionDate, today);
   const due = days <= 0;
   const platform = platformLabel(revision.platform);
+  const showNext = (due || completing) && !picking;
+
+  const complete = (date: string) => {
+    setCompleting(false);
+    setCustomNext(false);
+    void rescheduleRevision(revision.id, date, { completed: true });
+  };
 
   return (
     <article className={`rev-card ${meta.className} ${days < 0 ? "is-overdue" : ""}`}>
       <div className="rev-top">
+        <button
+          type="button"
+          className="check rev-check"
+          role="checkbox"
+          aria-checked={completing}
+          aria-label={`Mark "${revision.title}" as revised today`}
+          title="Revised it"
+          onClick={() => {
+            setPicking(false);
+            setCompleting((value) => !value);
+            setCustomNext(false);
+          }}
+        >
+          <Icon name="check" size={14} />
+        </button>
         <div className="rev-main">
           <div className="rev-meta">
             <span className="tag tag-cat">{meta.label}</span>
@@ -66,6 +93,7 @@ export const RevisionCard = memo(function RevisionCard({
             aria-expanded={picking}
             onClick={() => {
               setPickedDate(revision.revisionDate);
+              setCompleting(false);
               setPicking((value) => !value);
             }}
           >
@@ -83,21 +111,51 @@ export const RevisionCard = memo(function RevisionCard({
         </div>
       </div>
 
-      {due && !picking && (
+      {showNext && (
         <div className="rev-snooze">
-          <span>Revised it? Next review in</span>
+          <span>{completing ? "Revised today. Next review in" : "Revised it? Next review in"}</span>
           <div className="chip-row">
             {SNOOZE.map((option) => (
-              <button
-                key={option.label}
-                type="button"
-                className="chip chip-accent"
-                onClick={() => void rescheduleRevision(revision.id, option.get(), { completed: true })}
-              >
+              <button key={option.label} type="button" className="chip chip-accent" onClick={() => complete(option.get())}>
                 {option.label}
               </button>
             ))}
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={customNext}
+              onClick={() => setCustomNext((value) => !value)}
+            >
+              Pick date
+            </button>
+            {completing && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCompleting(false)}>
+                Cancel
+              </button>
+            )}
           </div>
+          {customNext && (
+            <form
+              className="rev-picker rev-next-picker"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (nextDate) complete(nextDate);
+              }}
+            >
+              <input
+                type="date"
+                className="input"
+                value={nextDate}
+                min={addDays(1)}
+                onChange={(event) => setNextDate(event.target.value)}
+                aria-label="Next review date"
+                required
+              />
+              <button type="submit" className="btn btn-primary btn-sm">
+                Save
+              </button>
+            </form>
+          )}
         </div>
       )}
 

@@ -420,6 +420,8 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 
 .rev-top { display: flex; gap: 8px; align-items: flex-start; }
 .rev-main { flex: 1; min-width: 0; }
+.rev-check { margin: 1px 2px 0 -2px; }
+.rev-next-picker { flex-basis: 100%; }
 
 .rev-meta {
   display: flex;
