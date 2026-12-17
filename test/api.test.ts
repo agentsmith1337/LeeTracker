@@ -144,6 +144,71 @@ describe("revisions", () => {
   });
 });
 
+describe("routines", () => {
+  beforeEach(() => signUp());
+
+  it("creates routines and records the days they were done", async () => {
+    const created = await call("POST", "/routines", { name: "HDLBits", url: "https://hdlbits.01xz.net" });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.data.doneDates, []);
+    await call("POST", "/routines", { name: "Kaggle daily" });
+
+    const id = created.data.id;
+    assert.equal((await call("PUT", `/routines/${id}/days/2030-01-02`)).status, 200);
+    assert.equal((await call("PUT", `/routines/${id}/days/2030-01-01`)).status, 200);
+    assert.equal((await call("PUT", `/routines/${id}/days/2030-01-01`)).status, 200, "ticking twice is fine");
+    assert.equal((await call("PUT", `/routines/${id}/days/2030-02-30`)).status, 400);
+
+    let list = await call("GET", "/routines");
+    assert.deepEqual(list.data.map((item: { name: string }) => item.name), ["HDLBits", "Kaggle daily"]);
+    assert.deepEqual(list.data[0].doneDates, ["2030-01-01", "2030-01-02"]);
+    assert.deepEqual(list.data[1].doneDates, []);
+
+    await call("DELETE", `/routines/${id}/days/2030-01-02`);
+    const renamed = await call("PATCH", `/routines/${id}`, { name: "HDLBits problems" });
+    assert.equal(renamed.data.name, "HDLBits problems");
+    assert.deepEqual(renamed.data.doneDates, ["2030-01-01"]);
+
+    assert.equal((await call("POST", "/routines", { name: " " })).status, 400);
+
+    const other = client(app);
+    await signUp(other, "other@example.com");
+    assert.equal((await other("GET", "/routines")).data.length, 0);
+    assert.equal((await other("PUT", `/routines/${id}/days/2030-01-03`)).status, 404);
+
+    assert.equal((await call("DELETE", `/routines/${id}`)).status, 200);
+    list = await call("GET", "/routines");
+    assert.equal(list.data.length, 1);
+  });
+});
+
+describe("revision activity", () => {
+  beforeEach(() => signUp());
+
+  it("logs a revision as done only when marked completed", async () => {
+    const one = await call("POST", "/revisions", { category: "RIDDLE", title: "a", revisionDate: "2030-01-01" });
+    const two = await call("POST", "/revisions", { category: "QUANT", title: "b", revisionDate: "2030-01-01" });
+
+    // Just moving a date doesn't count.
+    await call("PATCH", `/revisions/${one.data.id}`, { revisionDate: "2030-01-03" });
+    assert.deepEqual((await call("GET", "/revisions/activity")).data, []);
+
+    await call("PATCH", `/revisions/${one.data.id}`, { revisionDate: "2030-02-01", completedOn: "2030-01-03" });
+    await call("PATCH", `/revisions/${two.data.id}`, { revisionDate: "2030-02-01", completedOn: "2030-01-03" });
+    await call("PATCH", `/revisions/${two.data.id}`, { revisionDate: "2030-03-01", completedOn: "2030-01-03" });
+    assert.deepEqual((await call("GET", "/revisions/activity")).data, [{ date: "2030-01-03", count: 2 }]);
+
+    assert.equal(
+      (await call("PATCH", `/revisions/${one.data.id}`, { revisionDate: "2030-02-01", completedOn: "yesterday" })).status,
+      400,
+    );
+
+    // History stays when the revision is deleted.
+    await call("DELETE", `/revisions/${one.data.id}`);
+    assert.deepEqual((await call("GET", "/revisions/activity")).data, [{ date: "2030-01-03", count: 2 }]);
+  });
+});
+
 describe("contests", () => {
   beforeEach(() => signUp());
 

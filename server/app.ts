@@ -16,6 +16,8 @@ import {
   type Revision,
   MOCK_SOURCES,
   type RevisionCategory,
+  type ActivityDay,
+  type Routine,
 } from "../shared/types.ts";
 import {
   type AppEnv,
@@ -72,6 +74,12 @@ function optionalUrl(value: unknown, label = "link"): string | null {
 function revisionDate(value: unknown): string {
   const text = String(value ?? "");
   if (!isDateString(text)) throw new HttpError(400, "Please pick a valid revision date.");
+  return text;
+}
+
+function dayParam(value: unknown): string {
+  const text = String(value ?? "");
+  if (!isDateString(text)) throw new HttpError(400, "Expected a date like 2026-12-31.");
   return text;
 }
 
@@ -142,6 +150,14 @@ const toContest = (row: ContestRow): Contest => ({
   notes: row.notes,
   createdAt: row.created_at,
 });
+
+type RoutineRow = {
+  id: string;
+  name: string;
+  url: string | null;
+  sort_order: number;
+  created_at: string;
+};
 
 type VideoRow = {
   id: string;
@@ -258,6 +274,13 @@ export function createApp(db: Db, options: AppOptions = {}) {
 
   // ---- revisions ----------------------------------------------------------
 
+  app.get("/revisions/activity", authed, (c) => {
+    const rows = db
+      .prepare("SELECT date, COUNT(*) AS count FROM revision_logs WHERE user_id = ? GROUP BY date ORDER BY date")
+      .all(c.var.userId) as unknown as ActivityDay[];
+    return c.json(rows.map((row) => ({ date: row.date, count: Number(row.count) })));
+  });
+
   app.get("/revisions", authed, (c) => {
     const rows = db
       .prepare(
@@ -332,10 +355,21 @@ export function createApp(db: Db, options: AppOptions = {}) {
         "revisionDate" in body ? revisionDate(body.revisionDate) : existing.revision_date,
     };
 
-    db.prepare(
-      `UPDATE revisions SET title = ?, description = ?, url = ?, platform = ?, revision_date = ?
-       WHERE id = ?`,
-    ).run(next.title, next.description, next.url, next.platform, next.revision_date, existing.id);
+    // `completedOn` (the user's local date) logs that the revision was actually done,
+    // as opposed to just being moved to another day.
+    const completedOn = body.completedOn == null ? null : dayParam(body.completedOn);
+
+    transaction(db, () => {
+      db.prepare(
+        `UPDATE revisions SET title = ?, description = ?, url = ?, platform = ?, revision_date = ?
+         WHERE id = ?`,
+      ).run(next.title, next.description, next.url, next.platform, next.revision_date, existing.id);
+      if (completedOn) {
+        db.prepare(
+          "INSERT OR IGNORE INTO revision_logs (id, user_id, revision_id, date) VALUES (?, ?, ?, ?)",
+        ).run(newId(), c.var.userId, existing.id, completedOn);
+      }
+    });
 
     return c.json(toRevision({ ...existing, ...next }));
   });
@@ -343,6 +377,91 @@ export function createApp(db: Db, options: AppOptions = {}) {
   app.delete("/revisions/:id", authed, (c) => {
     const existing = ownedRevision(c.req.param("id"), c.var.userId);
     db.prepare("DELETE FROM revisions WHERE id = ?").run(existing.id);
+    return c.json({ ok: true });
+  });
+
+  // ---- routines -----------------------------------------------------------
+
+  function loadRoutines(userId: string, onlyId?: string): Routine[] {
+    const rows = db
+      .prepare(
+        `SELECT * FROM routines WHERE user_id = ? ${onlyId ? "AND id = ?" : ""} ORDER BY sort_order, created_at`,
+      )
+      .all(...(onlyId ? [userId, onlyId] : [userId])) as RoutineRow[];
+    const logs = db
+      .prepare(
+        `SELECT l.routine_id, l.date FROM routine_logs l JOIN routines r ON r.id = l.routine_id
+         WHERE r.user_id = ? ORDER BY l.date`,
+      )
+      .all(userId) as { routine_id: string; date: string }[];
+
+    const dates = new Map<string, string[]>(rows.map((row) => [row.id, []]));
+    for (const log of logs) dates.get(log.routine_id)?.push(log.date);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      url: row.url,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      doneDates: dates.get(row.id) ?? [],
+    }));
+  }
+
+  function ownedRoutine(id: string, userId: string): RoutineRow {
+    const row = db
+      .prepare("SELECT * FROM routines WHERE id = ? AND user_id = ?")
+      .get(id, userId) as RoutineRow | undefined;
+    if (!row) throw new HttpError(404, "Routine not found.");
+    return row;
+  }
+
+  app.get("/routines", authed, (c) => c.json(loadRoutines(c.var.userId)));
+
+  app.post("/routines", authed, async (c) => {
+    const body = await readJson(c);
+    const name = requiredText(body.name, "Name", 80);
+    const url = optionalUrl(body.url);
+    const { next } = db
+      .prepare("SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM routines WHERE user_id = ?")
+      .get(c.var.userId) as { next: number };
+    const id = newId();
+    db.prepare("INSERT INTO routines (id, user_id, name, url, sort_order) VALUES (?, ?, ?, ?, ?)").run(
+      id,
+      c.var.userId,
+      name,
+      url,
+      next,
+    );
+    return c.json(loadRoutines(c.var.userId, id)[0], 201);
+  });
+
+  app.patch("/routines/:id", authed, async (c) => {
+    const existing = ownedRoutine(c.req.param("id"), c.var.userId);
+    const body = await readJson(c);
+    const name = "name" in body ? requiredText(body.name, "Name", 80) : existing.name;
+    const url = "url" in body ? optionalUrl(body.url) : existing.url;
+    db.prepare("UPDATE routines SET name = ?, url = ? WHERE id = ?").run(name, url, existing.id);
+    return c.json(loadRoutines(c.var.userId, existing.id)[0]);
+  });
+
+  app.delete("/routines/:id", authed, (c) => {
+    const existing = ownedRoutine(c.req.param("id"), c.var.userId);
+    db.prepare("DELETE FROM routines WHERE id = ?").run(existing.id);
+    return c.json({ ok: true });
+  });
+
+  // Mark a routine done (PUT) or not done (DELETE) on a local calendar day.
+  app.put("/routines/:id/days/:date", authed, (c) => {
+    const existing = ownedRoutine(c.req.param("id"), c.var.userId);
+    const date = dayParam(c.req.param("date"));
+    db.prepare("INSERT OR IGNORE INTO routine_logs (routine_id, date) VALUES (?, ?)").run(existing.id, date);
+    return c.json({ ok: true });
+  });
+
+  app.delete("/routines/:id/days/:date", authed, (c) => {
+    const existing = ownedRoutine(c.req.param("id"), c.var.userId);
+    const date = dayParam(c.req.param("date"));
+    db.prepare("DELETE FROM routine_logs WHERE routine_id = ? AND date = ?").run(existing.id, date);
     return c.json({ ok: true });
   });
 

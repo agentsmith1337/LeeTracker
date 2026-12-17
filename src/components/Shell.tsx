@@ -9,6 +9,7 @@ export const NAV_ITEMS: { to: string; label: string; short?: string; icon: IconN
   { to: "/", label: "Revisions", icon: "today" },
   { to: "/contests", label: "Contests & Mocks", short: "Contests", icon: "trophy" },
   { to: "/lectures", label: "Lectures", icon: "lectures" },
+  { to: "/progress", label: "Progress", icon: "chart" },
 ];
 
 export const PLANNED_SECTIONS = ["System Design", "GATE Revision", "Dev Projects"];

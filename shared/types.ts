@@ -102,6 +102,28 @@ export interface ContestInput {
   notes?: string | null;
 }
 
+/** A daily habit, e.g. HDLBits, a TryHackMe lab or Kaggle. */
+export interface Routine {
+  id: string;
+  name: string;
+  url: string | null;
+  sortOrder: number;
+  createdAt: string;
+  /** Local calendar days (YYYY-MM-DD) it was done, ascending. */
+  doneDates: string[];
+}
+
+export interface RoutineInput {
+  name: string;
+  url?: string | null;
+}
+
+/** How many revisions were completed on a local calendar day. */
+export interface ActivityDay {
+  date: string;
+  count: number;
+}
+
 export interface LectureVideo {
   id: string;
   position: number;

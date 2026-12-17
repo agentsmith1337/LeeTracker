@@ -201,6 +201,22 @@ describe("reminder scheduler", () => {
     assert.equal(outbox.length, 1, "only once per day");
   });
 
+  it("lists the day's routines that aren't done yet", async () => {
+    const hdl = await call("POST", "/routines", { name: "HDLBits" });
+    await call("POST", "/routines", { name: "Kaggle daily" });
+    await call("PUT", `/routines/${hdl.data.id}/days/2030-01-05`);
+
+    await sendDueReminders(db, sender, new Date("2030-01-05T03:30:00Z"));
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].message.title, "1 routine to do");
+    assert.equal(outbox[0].message.body, "Routines: Kaggle daily");
+
+    await call("POST", "/revisions", { category: "QUANT", title: "Bayes", revisionDate: "2030-01-06" });
+    await sendDueReminders(db, sender, new Date("2030-01-06T03:30:00Z"));
+    assert.equal(outbox[1].message.title, "1 revision due today · 2 routines to do");
+    assert.equal(outbox[1].message.body, "Bayes\nRoutines: HDLBits, Kaggle daily");
+  });
+
   it("stays quiet when nothing is due or the reminder is off", async () => {
     await sendDueReminders(db, sender, new Date("2030-01-05T05:00:00Z"));
     assert.equal(outbox.length, 0);

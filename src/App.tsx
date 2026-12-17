@@ -7,12 +7,14 @@ import { AuthPage } from "./pages/AuthPage.tsx";
 import { ContestsPage } from "./pages/ContestsPage.tsx";
 import { LecturesPage } from "./pages/LecturesPage.tsx";
 import { MorePage } from "./pages/MorePage.tsx";
+import { ProgressPage } from "./pages/ProgressPage.tsx";
 import { RevisionsPage } from "./pages/RevisionsPage.tsx";
 
 const ROUTES: Record<string, { title: string; Page: () => React.JSX.Element }> = {
   "/": { title: "Today", Page: RevisionsPage },
   "/contests": { title: "Contests & Mocks", Page: ContestsPage },
   "/lectures": { title: "Lectures", Page: LecturesPage },
+  "/progress": { title: "Progress", Page: ProgressPage },
   "/more": { title: "More", Page: MorePage },
 };
 

@@ -145,15 +145,30 @@ export async function sendDueReminders(db: Db, send: PushSender, now = new Date(
           "SELECT title FROM revisions WHERE user_id = ? AND revision_date <= ? ORDER BY revision_date, created_at",
         )
         .all(userId, local.date) as { title: string }[];
-      if (due.length > 0) {
+      const routines = db
+        .prepare(
+          `SELECT name FROM routines r WHERE user_id = ?
+             AND NOT EXISTS (SELECT 1 FROM routine_logs l WHERE l.routine_id = r.id AND l.date = ?)
+           ORDER BY sort_order, created_at`,
+        )
+        .all(userId, local.date) as { name: string }[];
+
+      if (due.length > 0 || routines.length > 0) {
         const names = due.slice(0, 3).map((item) => item.title);
         const more = due.length > 3 ? ` and ${due.length - 3} more` : "";
-        await sendToUser(db, send, userId, {
-          title: due.length === 1 ? "1 revision due today" : `${due.length} revisions due today`,
-          body: `${names.join(", ")}${more}`,
-          url: "/",
-          tag: "daily",
-        });
+        const title = [
+          due.length === 0 ? null : due.length === 1 ? "1 revision due today" : `${due.length} revisions due today`,
+          routines.length === 0 ? null : routines.length === 1 ? "1 routine to do" : `${routines.length} routines to do`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const body = [
+          due.length > 0 ? `${names.join(", ")}${more}` : null,
+          routines.length > 0 ? `Routines: ${routines.map((item) => item.name).join(", ")}` : null,
+        ]
+          .filter(Boolean)
+          .join("\n");
+        await sendToUser(db, send, userId, { title, body, url: "/", tag: "daily" });
       }
     }
 

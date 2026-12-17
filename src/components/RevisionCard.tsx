@@ -92,7 +92,7 @@ export const RevisionCard = memo(function RevisionCard({
                 key={option.label}
                 type="button"
                 className="chip chip-accent"
-                onClick={() => void rescheduleRevision(revision.id, option.get())}
+                onClick={() => void rescheduleRevision(revision.id, option.get(), { completed: true })}
               >
                 {option.label}
               </button>

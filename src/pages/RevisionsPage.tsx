@@ -4,6 +4,7 @@ import { CATEGORIES, type Revision, type RevisionCategory } from "../../shared/t
 import { AddRevisionForm } from "../components/AddRevisionForm.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { RevisionCard } from "../components/RevisionCard.tsx";
+import { RoutinesToday } from "../components/RoutinesToday.tsx";
 import { Fab, PageHeader } from "../components/Shell.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { EmptyState, ErrorState, SkeletonList } from "../components/States.tsx";
@@ -45,6 +46,8 @@ export function RevisionsPage() {
 
       <div className="split">
         <div className="stack-lg">
+          <RoutinesToday today={today} />
+
           {counts.ALL > 0 && (
             <div className="filter-row" role="radiogroup" aria-label="Filter by category">
               {(["ALL", ...CATEGORIES] as Filter[]).map((item) => (

@@ -110,6 +110,35 @@ const MIGRATIONS: string[] = [
   ALTER TABLE contests ADD COLUMN subject TEXT;
   ALTER TABLE contests ADD COLUMN paper TEXT CHECK (paper IN ('CSE', 'DA'));
   `,
+  `
+  -- Daily habits (HDLBits, TryHackMe, Kaggle...) and the days each was done.
+  CREATE TABLE routines (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    url        TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX routines_user_order ON routines(user_id, sort_order);
+
+  CREATE TABLE routine_logs (
+    routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,
+    PRIMARY KEY (routine_id, date)
+  );
+
+  -- One row each time a due revision is marked as revised. Kept if the revision is deleted.
+  CREATE TABLE revision_logs (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    revision_id TEXT REFERENCES revisions(id) ON DELETE SET NULL,
+    date        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT ${NOW},
+    UNIQUE (revision_id, date)
+  );
+  CREATE INDEX revision_logs_user_date ON revision_logs(user_id, date);
+  `,
 ];
 
 /** Opens (creating if needed) the SQLite database and brings its schema up to date. */

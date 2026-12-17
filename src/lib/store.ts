@@ -1,11 +1,14 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { formatDisplayDate } from "../../shared/dates.ts";
+import { formatDisplayDate, todayString } from "../../shared/dates.ts";
 import type {
+  ActivityDay,
   Contest,
   ContestInput,
   LecturePlaylist,
   Revision,
   RevisionInput,
+  Routine,
+  RoutineInput,
 } from "../../shared/types.ts";
 import { api, errorMessage } from "./api.ts";
 import { resetPush } from "./push.ts";
@@ -19,7 +22,7 @@ interface ResourceState<T> {
   error: string | null;
 }
 
-function createResource<T extends { id: string }>(path: string, sort?: (a: T, b: T) => number) {
+function createResource<T>(path: string, sort?: (a: T, b: T) => number) {
   const initial: ResourceState<T> = { data: [], status: "idle", error: null };
   let state = initial;
   const listeners = new Set<() => void>();
@@ -124,17 +127,77 @@ export async function addRevision(input: RevisionInput) {
   showToast(`Added · first review ${formatDisplayDate(created.revisionDate)}`);
 }
 
-export async function rescheduleRevision(id: string, revisionDate: string) {
+/**
+ * Moves a revision to a new date. With `completed`, it also counts as revised
+ * today, which feeds the revisions heatmap.
+ */
+export async function rescheduleRevision(id: string, revisionDate: string, { completed = false } = {}) {
   const before = revisions.get().data.find((item) => item.id === id);
   if (!before) return;
 
+  const completedOn = completed ? todayString() : null;
   revisions.setData((data) => data.map((item) => (item.id === id ? { ...item, revisionDate } : item)));
+  if (completedOn) bumpActivity(completedOn, 1);
   try {
-    await api(`/revisions/${id}`, { method: "PATCH", body: { revisionDate } });
-    showToast(`Next review ${formatDisplayDate(revisionDate)}`);
+    await api(`/revisions/${id}`, { method: "PATCH", body: { revisionDate, completedOn } });
+    showToast(`${completed ? "Revised · next" : "Next"} review ${formatDisplayDate(revisionDate)}`);
   } catch (error) {
     revisions.setData((data) => data.map((item) => (item.id === id ? before : item)));
+    if (completedOn) bumpActivity(completedOn, -1);
     showError(errorMessage(error, "Couldn't reschedule."));
+  }
+}
+
+/** Revisions completed per day, for the heatmap. */
+export const revisionActivity = createResource<ActivityDay>("/revisions/activity");
+
+function bumpActivity(date: string, delta: number) {
+  // Only adjust a loaded copy; an unloaded one will fetch the server's count.
+  if (revisionActivity.get().status !== "ready") return;
+  revisionActivity.setData((data) => {
+    const found = data.some((day) => day.date === date);
+    const next = found
+      ? data.map((day) => (day.date === date ? { ...day, count: day.count + delta } : day))
+      : [...data, { date, count: delta }];
+    return next.filter((day) => day.count > 0);
+  });
+}
+
+// ---- routines -------------------------------------------------------------
+
+export const routines = createResource<Routine>(
+  "/routines",
+  (a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+);
+
+export async function saveRoutine(input: RoutineInput, id?: string) {
+  const saved = await api<Routine>(id ? `/routines/${id}` : "/routines", {
+    method: id ? "PATCH" : "POST",
+    body: input,
+  });
+  routines.setData((data) => [...data.filter((item) => item.id !== saved.id), saved]);
+}
+
+export function deleteRoutine(id: string) {
+  deleteWithUndo(routines, id, `/routines/${id}`, "Routine");
+}
+
+export async function setRoutineDone(id: string, date: string, done: boolean) {
+  const apply = (value: boolean) =>
+    routines.setData((data) =>
+      data.map((item) => {
+        if (item.id !== id) return item;
+        const others = item.doneDates.filter((day) => day !== date);
+        return { ...item, doneDates: value ? [...others, date].sort() : others };
+      }),
+    );
+
+  apply(done);
+  try {
+    await api(`/routines/${id}/days/${date}`, { method: done ? "PUT" : "DELETE" });
+  } catch (error) {
+    apply(!done);
+    showError(errorMessage(error, "Couldn't update that routine."));
   }
 }
 
@@ -214,6 +277,8 @@ export async function setVideoWatched(videoId: string, watched: boolean) {
 /** Clears cached data, e.g. after signing out. */
 export function resetStores() {
   revisions.reset();
+  revisionActivity.reset();
+  routines.reset();
   contests.reset();
   playlists.reset();
   resetPush();
